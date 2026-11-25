@@ -17,3 +17,11 @@ test("mutations require the exact application origin", () => {
   assert.equal(mutationOriginAllowed("http://localhost:3000", "http://localhost:3000", undefined), true);
   assert.equal(mutationOriginAllowed("http://localhost:3000", "http://localhost:3000", "http://127.0.0.1:3000"), false);
 });
+
+test("response and QR control use authenticated routes with exact methods", () => {
+  assert.equal(allowedProxyRoute("GET", "cameras/abc-123/report-code"), true);
+  assert.equal(allowedProxyRoute("POST", "cameras/abc-123/report-code"), false);
+  assert.equal(allowedProxyRoute("POST", "incidents/abc-123/response"), true);
+  assert.equal(allowedProxyRoute("GET", "incidents/abc-123/response"), false);
+  assert.equal(allowedProxyRoute("POST", "public/reports"), false);
+});

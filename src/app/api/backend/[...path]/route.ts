@@ -15,6 +15,13 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
       method: request.method, body, headers: body ? { "Content-Type": "application/json" } : {},
     }, token);
     if (response.status === 401) await clearSession();
+    // An enabled camera can be waiting for its first (or next fresh) image.
+    if (path.endsWith("/preview") && response.status === 404) {
+      const detail = await response.clone().json().catch(() => null);
+      if (detail?.detail === "No fresh preview is available") {
+        return new NextResponse(null, { status: 204, headers: noStore });
+      }
+    }
     const headers: Record<string, string> = { ...noStore, "Content-Type": response.headers.get("content-type") || "application/json" };
     const previewAge = response.headers.get("x-preview-age-ms");
     if (path.endsWith("/preview") && previewAge !== null) headers["X-Preview-Age-Ms"] = previewAge;
