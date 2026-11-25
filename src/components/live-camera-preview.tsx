@@ -2,13 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Camera, Pause, Play, Video } from "lucide-react";
+import { displayText, errorMessage } from "@/lib/display-text";
+import { tx, useLanguage } from "@/lib/i18n";
 
 export function LiveCameraPreview({ camera }: {
   camera: { id: string; name: string; isEnabled: boolean };
 }) {
+  const locale = useLanguage();
   const [paused, setPaused] = useState(false);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const [message, setMessage] = useState("Waiting for a processed frame…");
+  const [message, setMessage] = useState(tx("Menunggu gambar dari kamera…", locale));
   const [fresh, setFresh] = useState(false);
   const imageRef = useRef<string | null>(null);
 
@@ -25,16 +28,16 @@ export function LiveCameraPreview({ camera }: {
     }
     clearImage();
     if (!camera.isEnabled || paused) {
-      setMessage(camera.isEnabled ? "Preview paused. Camera processing continues." : "Camera stopped.");
+      setMessage(tx(camera.isEnabled ? "Tampilan dijeda. Kamera tetap memproses gambar." : "Kamera dihentikan.", locale));
       return;
     }
-    setMessage("Waiting for a processed frame…");
+    setMessage(tx("Menunggu gambar dari kamera…", locale));
     async function poll() {
       if (cancelled) return;
       let delay = 250;
       if (document.hidden) {
         clearImage();
-        setMessage("Preview paused while this tab is hidden.");
+        setMessage(tx("Tampilan dijeda saat halaman ini tidak terlihat.", locale));
         timer = setTimeout(poll, 1000);
         return;
       }
@@ -49,13 +52,13 @@ export function LiveCameraPreview({ camera }: {
           clearImage();
           delay = 2000;
           if (response.status === 401) {
-            setMessage("Session expired. Sign in again to view the camera.");
+            setMessage(tx("Sesi berakhir. Masuk kembali untuk melihat kamera.", locale));
             cancelled = true;
           } else if (response.status === 404) {
-            setMessage("Waiting for the camera worker to send a fresh frame…");
+            setMessage(tx("Menunggu gambar terbaru. Pastikan program kamera sudah dijalankan.", locale));
           } else {
-            let detail = "Preview unavailable. Check the camera worker and API.";
-            try { const data = await response.json(); if (typeof data.detail === "string") detail = data.detail; } catch { /* Use the connection message. */ }
+            let detail = errorMessage(undefined, response.status, locale);
+            try { const data = await response.json(); detail = errorMessage(data.detail, response.status, locale); } catch { /* Use the localized status message. */ }
             if (!cancelled) setMessage(detail);
           }
           return;
@@ -70,11 +73,12 @@ export function LiveCameraPreview({ camera }: {
         if (previousUrl) URL.revokeObjectURL(previousUrl);
         const ageMs = Number(response.headers.get("x-preview-age-ms") ?? 0);
         setFresh(ageMs < 2000);
-        setMessage(ageMs < 2000 ? "Live detection · preview up to 4 fps" : `Last frame received ${(ageMs / 1000).toFixed(1)}s ago`);
+        const seconds = (ageMs / 1000).toLocaleString(locale === "en" ? "en-US" : "id-ID", { maximumFractionDigits: 1 });
+        setMessage(ageMs < 2000 ? tx("Deteksi berjalan · hingga 4 gambar per detik", locale) : locale === "en" ? `Last image received ${seconds} seconds ago` : `Gambar terakhir diterima ${seconds} detik lalu`);
       } catch {
         if (!cancelled) {
           clearImage();
-          setMessage("Preview connection interrupted. Retrying…");
+          setMessage(tx("Koneksi gambar terputus. Mencoba kembali…", locale));
           delay = 2000;
         }
       } finally {
@@ -90,16 +94,16 @@ export function LiveCameraPreview({ camera }: {
       if (imageRef.current) URL.revokeObjectURL(imageRef.current);
       imageRef.current = null;
     };
-  }, [camera.id, camera.isEnabled, paused]);
+  }, [camera.id, camera.isEnabled, paused, locale]);
 
-  return <section className="live-preview-panel" aria-label={`Live detection from ${camera.name}`}>
-    <div className="live-preview-heading"><div><h3><Video size={17} /> {camera.name}</h3><p>Person boxes and pose lines from the local inference worker.</p></div>
-      <button className="button button-quiet" disabled={!camera.isEnabled} onClick={() => setPaused(!paused)}>{paused ? <Play size={14} /> : <Pause size={14} />}{paused ? "Resume preview" : "Pause preview"}</button>
+  return <section className="live-preview-panel" aria-label={`${tx("Deteksi dari", locale)} ${displayText(camera.name, locale)}`}>
+    <div className="live-preview-heading"><div><h3><Video size={17} /> {displayText(camera.name, locale)}</h3><p>{tx("Kotak menandai orang yang terdeteksi. Garis menunjukkan perkiraan posisi tubuh. Angka pada kotak menunjukkan keyakinan AI bahwa objek tersebut adalah orang.", locale)}</p></div>
+      <button className="button button-quiet" disabled={!camera.isEnabled} onClick={() => setPaused(!paused)}>{paused ? <Play size={14} /> : <Pause size={14} />}{tx(paused ? "Lanjutkan tampilan" : "Jeda tampilan", locale)}</button>
     </div>
     <div className="live-preview-image">
-      {imageUrl ? <img src={imageUrl} alt={`Person detections and pose overlay from ${camera.name}`} /> : <div className="live-preview-empty"><Camera size={34} /><span>{message}</span></div>}
+      {imageUrl ? <img src={imageUrl} alt={`${locale === "en" ? "Detected people and body positions from" : "Orang dan posisi tubuh yang terdeteksi dari"} ${displayText(camera.name, locale)}`} /> : <div className="live-preview-empty"><Camera size={34} /><span>{message}</span></div>}
     </div>
-    <div className="live-preview-caption"><span><span className={`status-dot ${fresh ? "dot-green" : "dot-amber"}`} />{message}</span><span>Frames stay in memory · no recording</span></div>
-    <p className="live-preview-help">Boxes show detected people. Motion indicators appear in the review queue when their rules trigger; a person box alone does not create an alert.</p>
+    <div className="live-preview-caption"><span><span className={`status-dot ${fresh ? "dot-green" : "dot-amber"}`} />{message}</span><span>{tx("Gambar sementara · tidak direkam oleh aplikasi", locale)}</span></div>
+    <p className="live-preview-help">{tx("Orang yang terdeteksi belum tentu memicu peringatan. Buka Periksa peringatan jika sistem menemukan pola gerakan. Jeda tampilan hanya menjeda layar; Hentikan kamera menghentikan pemrosesan.", locale)}</p>
   </section>;
 }

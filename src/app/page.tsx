@@ -7,6 +7,8 @@ import {
 } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LiveCameraPreview } from "@/components/live-camera-preview";
+import { displayText, errorMessage, label, qualityValue } from "@/lib/display-text";
+import { LanguageContext, tx, useLanguage, type Language } from "@/lib/i18n";
 
 type Role = "administrator" | "security_officer" | "supervisor" | "ai_engineer" | "facility_manager";
 type User = { id: string; email: string; role: Role; isActive: boolean };
@@ -40,31 +42,37 @@ type LiveState = "connecting" | "connected" | "reconnecting" | "offline";
 
 const operationalRoles: Role[] = ["administrator", "security_officer", "supervisor"];
 const roleNames: Record<Role, string> = {
-  administrator: "Administrator", security_officer: "Security officer", supervisor: "Supervisor",
-  ai_engineer: "AI engineer", facility_manager: "Facility manager",
+  administrator: "Pengelola sistem", security_officer: "Petugas keamanan", supervisor: "Pengawas",
+  ai_engineer: "Pengembang AI", facility_manager: "Pengelola fasilitas",
 };
 
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, { ...init, cache: "no-store", credentials: "same-origin", headers: { "Content-Type": "application/json", ...init?.headers } });
+async function api<T>(path: string, init?: RequestInit, language: Language = "id"): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, { ...init, cache: "no-store", credentials: "same-origin", headers: { "Content-Type": "application/json", ...init?.headers } });
+  } catch {
+    throw new Error(language === "en" ? "Connection lost. Check your network and make sure SafeVision is running." : "Koneksi terputus. Periksa jaringan dan pastikan layanan SafeVision berjalan.");
+  }
   if (!response.ok) {
-    let message = `Request failed (${response.status})`;
-    try { const body = await response.json(); if (typeof body.detail === "string") message = body.detail; } catch { /* Keep the status message. */ }
+    let message = errorMessage(undefined, response.status, language);
+    try { const body = await response.json(); message = errorMessage(body.detail, response.status, language); } catch { /* Keep the localized status message. */ }
     throw new Error(message);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
-function dateLabel(value: string | null | undefined) {
-  if (!value) return "No heartbeat yet";
+function dateLabel(value: string | null | undefined, language: Language = "id") {
+  if (!value) return language === "en" ? "No report yet" : "Belum ada laporan";
   const date = new Date(value);
-  return Number.isNaN(date.valueOf()) ? "Unknown time" : new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
+  return Number.isNaN(date.valueOf()) ? (language === "en" ? "Unknown time" : "Waktu tidak diketahui") : new Intl.DateTimeFormat(language === "en" ? "en-US" : "id-ID", { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
-function percent(value: number | null | undefined) { return value == null ? "—" : `${(value * 100).toFixed(1)}%`; }
-function number(value: number | null | undefined, digits = 1) { return value == null ? "—" : value.toLocaleString(undefined, { maximumFractionDigits: digits }); }
-function titleCase(value: string) { return value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase()); }
+function percent(value: number | null | undefined, language: Language = "id") { return value == null ? "—" : `${number(value * 100, 1, language)}%`; }
+function number(value: number | null | undefined, digits = 1, language: Language = "id") { return value == null ? "—" : value.toLocaleString(language === "en" ? "en-US" : "id-ID", { maximumFractionDigits: digits }); }
 
 export default function Home() {
+  const [locale, setLocale] = useState<Language>("id");
+  const [localeReady, setLocaleReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
   const [page, setPage] = useState<NavPage>("overview");
@@ -94,6 +102,17 @@ export default function Home() {
   const isOperational = !!user && operationalRoles.includes(user.role);
 
   useEffect(() => {
+    const saved = window.localStorage.getItem("safevision-language");
+    if (saved === "id" || saved === "en") setLocale(saved);
+    setLocaleReady(true);
+  }, []);
+  useEffect(() => {
+    if (!localeReady) return;
+    window.localStorage.setItem("safevision-language", locale);
+    document.documentElement.lang = locale;
+  }, [locale, localeReady]);
+
+  useEffect(() => {
     let active = true;
     api<User>("/api/session").then((current) => { if (active) setUser(current); }).catch(() => { if (active) setUser(null); }).finally(() => { if (active) setSessionReady(true); });
     return () => { active = false; };
@@ -105,12 +124,12 @@ export default function Home() {
     setError("");
     try {
       const jobs: Promise<unknown>[] = [
-        api<Analytics>(`/api/backend/analytics?evaluationSplit=${evaluationSplit}`).then(setAnalytics),
+        api<Analytics>(`/api/backend/analytics?evaluationSplit=${evaluationSplit}`, undefined, locale).then(setAnalytics),
       ];
       if (operationalRoles.includes(user.role)) {
-        jobs.push(api<Page<Incident>>("/api/backend/incidents?status=pending_human_review&limit=100").then((result) => { setIncidents(result.items); setPendingTotal(result.total); }));
-        jobs.push(api<Page<CameraRecord>>("/api/backend/cameras?limit=100").then((result) => setCameras(result.items)));
-        jobs.push(api<Page<Alert>>("/api/backend/alerts?acknowledged=false&limit=30").then((result) => setAlerts(result.items)));
+        jobs.push(api<Page<Incident>>("/api/backend/incidents?status=pending_human_review&limit=100", undefined, locale).then((result) => { setIncidents(result.items); setPendingTotal(result.total); }));
+        jobs.push(api<Page<CameraRecord>>("/api/backend/cameras?limit=100", undefined, locale).then((result) => setCameras(result.items)));
+        jobs.push(api<Page<Alert>>("/api/backend/alerts?acknowledged=false&limit=30", undefined, locale).then((result) => setAlerts(result.items)));
       } else {
         setIncidents([]); setPendingTotal(0); setCameras([]); setAlerts([]);
       }
@@ -118,11 +137,11 @@ export default function Home() {
       const rejected = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
       if (rejected) throw rejected.reason;
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Unable to load SafeVision data.");
+      setError(reason instanceof Error ? reason.message : tx("Data SafeVision belum dapat dimuat.", locale));
     } finally {
       setLoading(false); setRefreshing(false);
     }
-  }, [user, evaluationSplit]);
+  }, [user, evaluationSplit, locale]);
   useEffect(() => { refreshRef.current = () => { void loadData(true); }; }, [loadData]);
   useEffect(() => { if (user) void loadData(); }, [user, loadData]);
   useEffect(() => {
@@ -152,7 +171,7 @@ export default function Home() {
               setLiveState("connected"); retryCount = 0;
             } else if (message.type === "alert") {
               if (Number.isInteger(message.cursor)) cursor.current = message.cursor;
-              setNotice(`New ${titleCase(message.alert?.eventType || "camera event")} needs review.`);
+      setNotice(locale === "en" ? `New alert: ${label(message.alert?.eventType || "repeated_following", locale)} needs review.` : `Peringatan baru: ${label(message.alert?.eventType || "repeated_following", locale)} perlu diperiksa.`);
               refreshRef.current();
             }
           } catch { /* Ignore malformed notification messages; queue data is fetched over HTTP. */ }
@@ -173,12 +192,12 @@ export default function Home() {
     void connect();
     const interval = setInterval(() => refreshRef.current(), 30_000);
     return () => { stopped = true; clearInterval(interval); if (retryTimer) clearTimeout(retryTimer); socket?.close(); };
-  }, [user]);
+  }, [user, locale]);
 
   const filteredIncidents = useMemo(() => incidents.filter((incident) => {
     const needle = search.trim().toLowerCase();
-    return !needle || [incident.eventType, incident.cameraId, incident.modelVersion, ...incident.reasons].some((item) => item.toLowerCase().includes(needle));
-  }), [incidents, search]);
+    return !needle || [incident.eventType, label(incident.eventType, locale), incident.cameraId, displayText(incident.cameraId, locale), incident.modelVersion, ...incident.reasons, ...incident.reasons.map((reason) => displayText(reason, locale))].some((item) => item.toLowerCase().includes(needle));
+  }), [incidents, search, locale]);
   const onlineCameras = cameras.filter((camera) => camera.status === "online").length;
   const criticalAlerts = alerts.filter((alert) => alert.severity === "priority").length;
 
@@ -186,9 +205,9 @@ export default function Home() {
     event.preventDefault(); setError(""); setLoading(true);
     const form = new FormData(event.currentTarget);
     try {
-      const loggedIn = await api<User>("/api/session", { method: "POST", body: JSON.stringify({ email: form.get("email"), password: form.get("password") }) });
+      const loggedIn = await api<User>("/api/session", { method: "POST", body: JSON.stringify({ email: form.get("email"), password: form.get("password") }) }, locale);
       setUser(loggedIn); setPage("overview");
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to sign in."); }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : tx("Belum berhasil masuk. Silakan coba lagi.", locale)); }
     finally { setLoading(false); }
   }
   async function signOut() {
@@ -197,170 +216,218 @@ export default function Home() {
   }
   async function openIncident(id: string) {
     setError("");
-    try { setSelected(await api<IncidentDetail>(`/api/backend/incidents/${id}`)); setReviewNotes(""); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : "Could not open incident."); }
+    try { setSelected(await api<IncidentDetail>(`/api/backend/incidents/${id}`, undefined, locale)); setReviewNotes(""); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : tx("Rincian peringatan belum dapat dibuka.", locale)); }
   }
   async function submitReview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!selected) return;
     setSavingReview(true); setError("");
     try {
-      await api(`/api/backend/incidents/${selected.id}/reviews`, { method: "POST", body: JSON.stringify({ decision, notes: reviewNotes }) });
-      setNotice("Review saved to the audit history."); setSelected(null); await loadData(true);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Review was not saved."); }
+      await api(`/api/backend/incidents/${selected.id}/reviews`, { method: "POST", body: JSON.stringify({ decision, notes: reviewNotes }) }, locale);
+      setNotice(tx("Hasil pemeriksaan tersimpan dalam riwayat.", locale)); setSelected(null); await loadData(true);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : tx("Hasil pemeriksaan belum tersimpan. Coba lagi.", locale)); }
     finally { setSavingReview(false); }
   }
   async function acknowledge(alertId: number) {
     setError("");
-    try { await api(`/api/backend/alerts/${alertId}/acknowledge`, { method: "POST" }); setNotice("Alert acknowledged."); await loadData(true); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : "Alert was not acknowledged."); }
+    try { await api(`/api/backend/alerts/${alertId}/acknowledge`, { method: "POST" }, locale); setNotice(tx("Peringatan ditandai sudah dilihat. Pemeriksaan tetap perlu dilakukan.", locale)); await loadData(true); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : tx("Peringatan belum berhasil ditandai sudah dilihat.", locale)); }
   }
   async function createCamera(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSavingCamera(true); setError("");
     try {
-      await api<CameraRecord>("/api/backend/cameras", { method: "POST", body: JSON.stringify(cameraForm) });
-      setCameraForm({ name: "", locationLabel: "", streamUrl: "", isEnabled: true }); setShowCameraForm(false); setNotice("Camera configuration saved. The backend has not tested the stream connection."); await loadData(true);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Camera was not saved."); }
+      await api<CameraRecord>("/api/backend/cameras", { method: "POST", body: JSON.stringify(cameraForm) }, locale);
+      setCameraForm({ name: "", locationLabel: "", streamUrl: "", isEnabled: true }); setShowCameraForm(false); setNotice(tx("Pengaturan kamera tersimpan. Kamera baru aktif setelah program pemroses mengirim data.", locale)); await loadData(true);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : tx("Pengaturan kamera belum tersimpan.", locale)); }
     finally { setSavingCamera(false); }
   }
   function refresh() { setRefreshing(true); void loadData(true); }
   async function stopCamera(camera: CameraRecord) {
     setStoppingCameraId(camera.id); setError("");
     try {
-      await api(`/api/backend/cameras/${camera.id}`, { method: "PATCH", body: JSON.stringify({ isEnabled: false }) });
+      await api(`/api/backend/cameras/${camera.id}`, { method: "PATCH", body: JSON.stringify({ isEnabled: false }) }, locale);
       setCameras((items) => items.map((item) => item.id === camera.id ? { ...item, isEnabled: false, status: "offline" } : item));
-      setNotice("Camera disabled. The worker will release it on its next configuration check.");
+      setNotice(tx("Kamera dinonaktifkan. Program pemroses akan berhenti setelah menerima pengaturan ini.", locale));
       await loadData(true);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to stop the camera."); }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : tx("Kamera belum berhasil dihentikan.", locale)); }
     finally { setStoppingCameraId(null); }
   }
 
-  if (!sessionReady) return <main className="loading-screen"><div className="loader-mark"><ShieldCheck size={28} /></div><span>Loading SafeVision</span></main>;
-  if (!user) return <LoginView onSubmit={signIn} loading={loading} error={error} />;
+  if (!sessionReady || !localeReady) return <main className="loading-screen"><div className="loader-mark"><ShieldCheck size={28} /></div><span>{tx("Memuat SafeVision…", locale)}</span></main>;
+  if (!user) return <LanguageContext.Provider value={locale}><LoginView onSubmit={signIn} loading={loading} error={error} locale={locale} onLanguageChange={setLocale} /></LanguageContext.Provider>;
 
   const nav: { id: NavPage; label: string; icon: typeof LayoutDashboard }[] = [
-    { id: "overview", label: "Overview", icon: LayoutDashboard },
-    ...(isOperational ? [{ id: "incidents" as const, label: "Review queue", icon: Eye }, { id: "cameras" as const, label: "Cameras", icon: Video }] : []),
-    { id: "analytics", label: "Analytics", icon: Activity },
+    { id: "overview", label: tx("Ringkasan", locale), icon: LayoutDashboard },
+    ...(isOperational ? [{ id: "incidents" as const, label: tx("Periksa peringatan", locale), icon: Eye }, { id: "cameras" as const, label: locale === "en" ? "Cameras" : "Kamera", icon: Video }] : []),
+    { id: "analytics", label: tx("Statistik", locale), icon: Activity },
   ];
 
   return (
-    <main className="app-shell">
+    <LanguageContext.Provider value={locale}><main className="app-shell">
       <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""}`}>
-        <a className="brand" href="#overview" onClick={(event) => { event.preventDefault(); setPage("overview"); setMobileNav(false); }}><span className="brand-icon"><ShieldCheck size={20} /></span><span>safevision<span className="brand-dot">.</span><small>OPERATIONS</small></span></a>
-        <div className="workspace-label">WORKSPACE</div>
-        <nav className="side-nav" aria-label="Main navigation">
+        <a className="brand" href="#overview" onClick={(event) => { event.preventDefault(); setPage("overview"); setMobileNav(false); }}><span className="brand-icon"><ShieldCheck size={20} /></span><span>{tx("safevision", locale)}<span className="brand-dot">{tx(".", locale)}</span><small>{tx("PEMANTAUAN", locale)}</small></span></a>
+        <div className="workspace-label">{tx("MENU UTAMA", locale)}</div>
+        <nav className="side-nav" aria-label={tx("Menu utama", locale)}>
           {nav.map((item) => <button key={item.id} className={`nav-item ${page === item.id ? "nav-active" : ""}`} onClick={() => { setPage(item.id); setMobileNav(false); }}><item.icon size={18} strokeWidth={1.8} /><span>{item.label}</span>{item.id === "incidents" && incidents.length > 0 && <span className="nav-count">{incidents.length}</span>}</button>)}
         </nav>
-        {isOperational && <div className="sidebar-status"><span className={`status-dot ${liveState === "connected" ? "dot-green" : "dot-amber"}`} /><span><strong>Alert connection</strong><small>{liveState === "connected" ? "Live and listening" : liveState === "offline" ? "Not connected" : "Reconnecting"}</small></span><ChevronDown size={14} /></div>}
-        <div className="sidebar-footer"><div className="footer-shield"><ShieldCheck size={18} /></div><div><strong>Human-led review</strong><span>Indicators support review.<br />They are not findings.</span></div></div>
+        {isOperational && <div className="sidebar-status"><span className={`status-dot ${liveState === "connected" ? "dot-green" : "dot-amber"}`} /><span><strong>{tx("Koneksi peringatan", locale)}</strong><small>{liveState === "connected" ? tx("Terhubung, siap menerima", locale) : liveState === "offline" ? tx("Belum terhubung", locale) : tx("Menghubungkan ulang", locale)}</small></span><ChevronDown size={14} /></div>}
+        <div className="sidebar-footer"><div className="footer-shield"><ShieldCheck size={18} /></div><div><strong>{tx("Keputusan oleh petugas", locale)}</strong><span>{tx("AI memberi peringatan.", locale)}<br />{tx("Petugas memeriksa situasi.", locale)}</span></div></div>
       </aside>
 
       <section className="main-column">
         <header className="topbar">
-          <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobileNav(!mobileNav)}><Menu size={20} /></button>
-          <div className="breadcrumbs"><span>SafeVision</span><span className="breadcrumb-sep">/</span><strong>{nav.find((item) => item.id === page)?.label || "Overview"}</strong></div>
+          <button className="icon-button mobile-menu" aria-label={tx("Buka menu", locale)} onClick={() => setMobileNav(!mobileNav)}><Menu size={20} /></button>
+          <div className="breadcrumbs"><span>{tx("SafeVision", locale)}</span><span className="breadcrumb-sep">{tx("/", locale)}</span><strong>{nav.find((item) => item.id === page)?.label || tx("Ringkasan", locale)}</strong></div>
           <div className="topbar-actions">
-            {isOperational && <div className={`connection-pill ${liveState === "connected" ? "connection-live" : ""}`}><span className="status-dot" />{liveState === "connected" ? "Live" : liveState === "reconnecting" ? "Reconnecting" : "Connecting"}</div>}
-            <button className="icon-button refresh-button" aria-label="Refresh data" onClick={refresh} disabled={refreshing || loading}><RefreshCw className={refreshing ? "spin" : ""} size={17} /></button>
-            <div className="user-menu"><span className="avatar">{user.email.slice(0, 1).toUpperCase()}</span><span className="user-copy"><strong>{user.email}</strong><small>{roleNames[user.role]}</small></span><button className="icon-button logout-button" aria-label="Sign out" onClick={signOut}><LogOut size={16} /></button></div>
+            <LanguageToggle locale={locale} onChange={setLocale} />
+            {isOperational && <div className={`connection-pill ${liveState === "connected" ? "connection-live" : ""}`}><span className="status-dot" />{liveState === "connected" ? tx("Terhubung", locale) : liveState === "reconnecting" ? tx("Menghubungkan ulang", locale) : tx("Menghubungkan", locale)}</div>}
+            <button className="icon-button refresh-button" aria-label={tx("Muat ulang data", locale)} onClick={refresh} disabled={refreshing || loading}><RefreshCw className={refreshing ? "spin" : ""} size={17} /></button>
+            <div className="user-menu"><span className="avatar">{user.email.slice(0, 1).toUpperCase()}</span><span className="user-copy"><strong>{user.email}</strong><small>{tx(roleNames[user.role], locale)}</small></span><button className="icon-button logout-button" aria-label={tx("Keluar", locale)} onClick={signOut}><LogOut size={16} /></button></div>
           </div>
         </header>
 
         <div className="content">
-          <div className="page-heading"><div><div className="eyebrow">{page === "overview" ? "OPERATIONS CENTER" : "SAFEVISION WORKSPACE"}</div><h1>{page === "overview" ? "Good day" : page === "incidents" ? "Review queue" : page === "cameras" ? "Camera status" : "Analytics"}<span className="heading-period">{page === "overview" ? ", team." : ""}</span></h1><p>{page === "overview" ? "A clear view of camera health and items that need human attention." : page === "incidents" ? "Review observable indicators and record a decision." : page === "cameras" ? "Monitor configured streams. Registration does not confirm connectivity." : "Operational measures and controlled evaluation results from the API."}</p></div><div className="heading-meta"><span className="today-chip"><Clock3 size={14} />{page === "analytics" ? "Past 24 hours" : "Current snapshot"}</span></div></div>
-          {error && <div className="error-banner" role="alert"><AlertTriangle size={17} /><span>{error}</span><button aria-label="Dismiss error" onClick={() => setError("")}><X size={15} /></button></div>}
-          {notice && <div className="notice-banner" role="status"><Check size={16} /><span>{notice}</span><button aria-label="Dismiss notice" onClick={() => setNotice("")}><X size={15} /></button></div>}
-          {cameras.some((camera) => camera.id.startsWith("safevision-demo-")) && <div className="notice-banner" role="note"><CircleHelp size={16} /><span>Synthetic demo data is present. Counts include generated examples for practicing the review workflow.</span></div>}
+          <div className="page-heading"><div><div className="eyebrow">{page === "overview" ? tx("PUSAT PEMANTAUAN", locale) : tx("PEMANTAUAN SAFEVISION", locale)}</div><h1>{page === "overview" ? tx("Selamat datang", locale) : page === "incidents" ? tx("Periksa peringatan", locale) : page === "cameras" ? tx("Status kamera", locale) : tx("Statistik", locale)}<span className="heading-period">{page === "overview" ? "." : ""}</span></h1><p>{page === "overview" ? tx("Lihat kamera yang aktif dan peringatan yang perlu diperiksa petugas.", locale) : page === "incidents" ? tx("Baca alasan peringatan, periksa situasinya, lalu simpan keputusan Anda.", locale) : page === "cameras" ? tx("Lihat gambar dari kamera. Kamera yang terdaftar belum tentu sedang mengirim gambar.", locale) : tx("Lihat aktivitas kamera dan hasil pengujian AI beserta penjelasannya.", locale)}</p></div><div className="heading-meta"><span className="today-chip"><Clock3 size={14} />{page === "analytics" ? tx("24 jam terakhir", locale) : tx("Data terkini", locale)}</span></div></div>
+          {error && <div className="error-banner" role="alert"><AlertTriangle size={17} /><span>{error}</span><button aria-label={tx("Tutup pesan kesalahan", locale)} onClick={() => setError("")}><X size={15} /></button></div>}
+          {notice && <div className="notice-banner" role="status"><Check size={16} /><span>{notice}</span><button aria-label={tx("Tutup pemberitahuan", locale)} onClick={() => setNotice("")}><X size={15} /></button></div>}
+          {cameras.some((camera) => camera.id.startsWith("safevision-demo-")) && <div className="notice-banner" role="note"><CircleHelp size={16} /><span>{tx("Ada data simulasi untuk latihan. Angka di halaman ini juga mencakup contoh buatan tersebut.", locale)}</span></div>}
 
+          <UsageGuide isOperational={isOperational} />
           {page === "overview" && <Overview user={user} isOperational={isOperational} incidents={incidents} pendingTotal={pendingTotal} cameras={cameras} alerts={alerts} analytics={analytics} liveState={liveState} loading={loading} openIncident={openIncident} acknowledge={acknowledge} goTo={setPage} />}
           {page === "incidents" && isOperational && <IncidentQueue incidents={filteredIncidents} total={pendingTotal} search={search} setSearch={setSearch} loading={loading} openIncident={openIncident} />}
           {page === "cameras" && isOperational && <CameraPage cameras={cameras} loading={loading} isAdmin={user.role === "administrator"} onAdd={() => setShowCameraForm(true)} onStop={stopCamera} stoppingCameraId={stoppingCameraId} />}
           {page === "analytics" && <AnalyticsPage analytics={analytics} split={evaluationSplit} setSplit={setEvaluationSplit} loading={loading} />}
           {page === "incidents" && !isOperational && <AccessNotice />}
           {page === "cameras" && !isOperational && <AccessNotice />}
-          <footer className="page-footer"><span><ShieldCheck size={14} /> Human review required for every indicator</span><span>SafeVision prototype · Operational data is not an adjudication</span></footer>
+          <footer className="page-footer"><span><ShieldCheck size={14} /> {tx("Setiap peringatan perlu diperiksa petugas", locale)}</span><span>{tx("SafeVision versi uji coba · Peringatan belum membuktikan pelecehan", locale)}</span></footer>
         </div>
       </section>
 
       {selected && <IncidentDrawer incident={selected} decision={decision} setDecision={setDecision} notes={reviewNotes} setNotes={setReviewNotes} saving={savingReview} onClose={() => setSelected(null)} onSubmit={submitReview} />}
-      {showCameraForm && <Modal title="Add a camera" onClose={() => setShowCameraForm(false)}><form className="form-stack" onSubmit={createCamera}><label>Camera name<input required maxLength={120} value={cameraForm.name} onChange={(event) => setCameraForm({ ...cameraForm, name: event.target.value })} placeholder="Main entrance" /></label><label>Location label<input required maxLength={120} value={cameraForm.locationLabel} onChange={(event) => setCameraForm({ ...cameraForm, locationLabel: event.target.value })} placeholder="Ground floor" /></label><label>Stream URL<input required maxLength={2048} value={cameraForm.streamUrl} onChange={(event) => setCameraForm({ ...cameraForm, streamUrl: event.target.value })} placeholder="rtsp://… or webcam:0" autoComplete="off" /></label><p className="form-hint">The API encrypts the stream address. It will not appear in the camera list. The worker must be configured separately.</p><div className="modal-actions"><button type="button" className="button button-quiet" onClick={() => setShowCameraForm(false)}>Cancel</button><button className="button button-primary" disabled={savingCamera}>{savingCamera ? "Saving…" : "Save camera"}</button></div></form></Modal>}
-    </main>
+      {showCameraForm && <Modal title={tx("Tambah kamera", locale)} onClose={() => setShowCameraForm(false)}><form className="form-stack" onSubmit={createCamera}><label>{tx("Nama kamera", locale)}<input required maxLength={120} value={cameraForm.name} onChange={(event) => setCameraForm({ ...cameraForm, name: event.target.value })} placeholder={tx("Pintu masuk utama", locale)} /></label><label>{tx("Lokasi", locale)}<input required maxLength={120} value={cameraForm.locationLabel} onChange={(event) => setCameraForm({ ...cameraForm, locationLabel: event.target.value })} placeholder={tx("Lantai dasar", locale)} /></label><label>{tx("Alamat video kamera", locale)}<input required maxLength={2048} value={cameraForm.streamUrl} onChange={(event) => setCameraForm({ ...cameraForm, streamUrl: event.target.value })} placeholder={locale === "en" ? "rtsp://… or webcam:0" : "rtsp://… atau webcam:0"} autoComplete="off" /></label><p className="form-hint">{tx("Alamat kamera disimpan secara terlindungi. Setelah menyimpan, pengelola perlu menjalankan program pemroses kamera.", locale)}</p><div className="modal-actions"><button type="button" className="button button-quiet" onClick={() => setShowCameraForm(false)}>{tx("Batal", locale)}</button><button className="button button-primary" disabled={savingCamera}>{savingCamera ? tx("Menyimpan…", locale) : tx("Simpan kamera", locale)}</button></div></form></Modal>}
+    </main></LanguageContext.Provider>
   );
 }
 
-function LoginView({ onSubmit, loading, error }: { onSubmit: (event: FormEvent<HTMLFormElement>) => void; loading: boolean; error: string }) {
-  return <main className="login-screen"><div className="login-art"><div className="login-art-grid" /><div className="login-brand"><span className="brand-icon"><ShieldCheck size={21} /></span><span>safevision<span className="brand-dot">.</span></span></div><div className="login-message"><div className="eyebrow eyebrow-light">A HUMAN-CENTERED SAFETY WORKFLOW</div><h1>Clarity for the moments that need a closer look.</h1><p>Observable indicators, thoughtful review, and a clear record of every decision.</p><div className="login-art-caption"><span className="art-line" /><span>MONITOR · REVIEW · RESPOND</span></div></div><div className="login-art-orbit orbit-one" /><div className="login-art-orbit orbit-two" /></div><div className="login-panel"><div className="login-panel-inner"><div className="mobile-brand"><span className="brand-icon"><ShieldCheck size={20} /></span> safevision<span className="brand-dot">.</span></div><div className="eyebrow">WELCOME BACK</div><h2>Sign in to SafeVision</h2><p className="login-subtitle">Use your organization account to continue.</p>{error && <div className="error-banner login-error" role="alert"><AlertTriangle size={16} /><span>{error}</span></div>}<form className="form-stack login-form" onSubmit={onSubmit}><label>Email address<input name="email" type="email" required autoComplete="username" placeholder="you@organization.org" /></label><label>Password<input name="password" type="password" required autoComplete="current-password" /></label><button className="button button-primary login-submit" disabled={loading}>{loading ? "Signing in…" : <>Sign in <ArrowRight size={16} /></>}</button></form><div className="login-note"><ShieldCheck size={16} /><span>Your session is held in a secure, HTTP-only cookie.</span></div><p className="login-help">Accounts are provisioned by your SafeVision administrator.</p></div><div className="login-copyright">SafeVision AI · Internal operations</div></div></main>;
+function LanguageToggle({ locale, onChange }: { locale: Language; onChange: (language: Language) => void }) {
+  return <div className="language-toggle" role="group" aria-label="Language / Bahasa">
+    <button type="button" aria-pressed={locale === "id"} onClick={() => onChange("id")}>{tx("ID", locale)}</button>
+    <button type="button" aria-pressed={locale === "en"} onClick={() => onChange("en")}>{tx("EN", locale)}</button>
+  </div>;
+}
+
+function UsageGuide({ isOperational }: { isOperational: boolean }) {
+  const locale = useLanguage();
+  return <details className="usage-guide">
+    <summary><CircleHelp size={18} /> {tx("Cara menggunakan SafeVision", locale)}</summary>
+    <p>{tx("SafeVision dirancang untuk membantu petugas memantau kemungkinan pelecehan di ruang publik. Versi uji coba ini menandai beberapa pola gerakan. Kemampuannya mengenali tanda pelecehan masih perlu diuji.", locale)}</p>
+    {isOperational ? <ol>
+      <li><strong>{tx("Lihat Kamera.", locale)}</strong> {tx("Buka gambar untuk memeriksa hasil deteksi. Status aktif berarti kamera baru mengirim laporan pemrosesan.", locale)}</li>
+      <li><strong>{tx("Buka Periksa peringatan.", locale)}</strong> {tx("Pilih peringatan, baca alasan dan waktunya, lalu periksa situasi berdasarkan informasi yang tersedia.", locale)}</li>
+      <li><strong>{tx("Simpan keputusan.", locale)}</strong> {tx("Tulis catatan dan pilih apakah pola gerakan terlihat, peringatan tidak sesuai, atau belum dapat dipastikan.", locale)}</li>
+    </ol> : <p>{tx("Buka menu Statistik untuk melihat hasil pengujian AI dan aktivitas kamera. Angka yang belum tersedia berarti data pengujiannya belum dimasukkan.", locale)}</p>}
+    {isOperational && <>
+      <p><strong>{tx("Terhubung", locale)}</strong> {tx("berarti halaman siap menerima peringatan, bukan berarti semua kamera aktif.", locale)} <strong>{tx("Tandai sudah dilihat", locale)}</strong> {tx("hanya mencatat bahwa peringatan sudah Anda baca; pemeriksaan tetap dilakukan terpisah.", locale)}</p>
+      <p><strong>{tx("Jeda tampilan", locale)}</strong> {tx("menjeda gambar di layar.", locale)} <strong>{tx("Hentikan kamera", locale)}</strong> {tx("menghentikan pemrosesan kamera. Skor peringatan bukan persentase kemungkinan pelecehan.", locale)}</p>
+    </>}
+  </details>;
+}
+
+function LoginView({ onSubmit, loading, error, locale, onLanguageChange }: { onSubmit: (event: FormEvent<HTMLFormElement>) => void; loading: boolean; error: string; locale: Language; onLanguageChange: (language: Language) => void }) {
+  return <main className="login-screen"><div className="login-art"><div className="login-art-grid" /><div className="login-brand"><span className="brand-icon"><ShieldCheck size={21} /></span><span>{tx("safevision", locale)}<span className="brand-dot">{tx(".", locale)}</span></span></div><div className="login-message"><div className="eyebrow eyebrow-light">{tx("PEMANTAUAN DENGAN BANTUAN AI", locale)}</div><h1>{tx("Bantu petugas mengenali situasi yang perlu diperiksa.", locale)}</h1><p>{tx("SafeVision dirancang untuk membantu memantau kemungkinan pelecehan di ruang publik. AI menandai pola gerakan, lalu petugas memeriksa situasinya.", locale)}</p><div className="login-art-caption"><span className="art-line" /><span>{tx("PANTAU · PERIKSA · TINDAK LANJUTI", locale)}</span></div></div><div className="login-art-orbit orbit-one" /><div className="login-art-orbit orbit-two" /></div><div className="login-panel"><div className="login-panel-inner"><div className="login-toolbar"><div className="mobile-brand"><span className="brand-icon"><ShieldCheck size={20} /></span> {tx("safevision", locale)}<span className="brand-dot">{tx(".", locale)}</span></div><LanguageToggle locale={locale} onChange={onLanguageChange} /></div><div className="eyebrow">{tx("SELAMAT DATANG", locale)}</div><h2>{tx("Masuk ke SafeVision", locale)}</h2><p className="login-subtitle">{tx("Gunakan akun yang diberikan pengelola untuk masuk.", locale)}</p>{error && <div className="error-banner login-error" role="alert"><AlertTriangle size={16} /><span>{error}</span></div>}<form className="form-stack login-form" onSubmit={onSubmit}><label>{tx("Alamat email", locale)}<input name="email" type="email" required autoComplete="username" placeholder="nama@kampus.ac.id" /></label><label>{tx("Kata sandi", locale)}<input name="password" type="password" required autoComplete="current-password" /></label><button className="button button-primary login-submit" disabled={loading}>{loading ? tx("Sedang masuk…", locale) : <>{tx("Masuk", locale)} <ArrowRight size={16} /></>}</button></form><div className="login-note"><ShieldCheck size={16} /><span>{tx("Keluar dari akun setelah selesai, terutama di komputer bersama.", locale)}</span></div><p className="login-help">{tx("Belum punya akun atau lupa kata sandi? Hubungi pengelola SafeVision.", locale)}</p></div><div className="login-copyright">{tx("SafeVision AI · Halaman petugas", locale)}</div></div></main>;
 }
 
 function Overview({ user, isOperational, incidents, pendingTotal, cameras, alerts, analytics, liveState, loading, openIncident, acknowledge, goTo }: {
   user: User; isOperational: boolean; incidents: Incident[]; pendingTotal: number; cameras: CameraRecord[]; alerts: Alert[]; analytics: Analytics | null;
   liveState: LiveState; loading: boolean; openIncident: (id: string) => void; acknowledge: (id: number) => void; goTo: (page: NavPage) => void;
 }) {
+  const locale = useLanguage();
   return <>
     <section className="metric-grid">
       {isOperational ? <>
-        <MetricCard icon={<Video size={18} />} label="Cameras online" value={loading && !cameras.length ? "—" : `${cameras.filter((camera) => camera.status === "online").length} / ${cameras.length}`} note="Based on recent processing heartbeats" tone="teal" />
-        <MetricCard icon={<Eye size={18} />} label="Awaiting review" value={loading && !incidents.length ? "—" : pendingTotal.toString()} note="Open indicators awaiting a decision" tone="amber" />
-        <MetricCard icon={<Bell size={18} />} label="Priority alerts" value={loading && !alerts.length ? "—" : alerts.filter((alert) => alert.severity === "priority").length.toString()} note="Unacknowledged" tone="rose" />
-        <MetricCard icon={<Activity size={18} />} label="Observed camera hours" value={number(analytics?.alerts.observedCameraHours, 2)} note="Only windows with processed frames" tone="blue" />
+        <MetricCard icon={<Video size={18} />} label={tx("Kamera aktif", locale)} value={loading && !cameras.length ? tx("—", locale) : `${cameras.filter((camera) => camera.status === "online").length} / ${cameras.length}`} note={tx("Kamera yang baru mengirim laporan pemrosesan", locale)} tone="teal" />
+        <MetricCard icon={<Eye size={18} />} label={tx("Menunggu pemeriksaan", locale)} value={loading && !incidents.length ? tx("—", locale) : pendingTotal.toString()} note={tx("Peringatan yang belum mendapat keputusan petugas", locale)} tone="amber" />
+        <MetricCard icon={<Bell size={18} />} label={tx("Peringatan prioritas", locale)} value={loading && !alerts.length ? tx("—", locale) : alerts.filter((alert) => alert.severity === "priority").length.toString()} note={tx("Belum ditandai sudah dilihat", locale)} tone="rose" />
+        <MetricCard icon={<Activity size={18} />} label={tx("Jam pemrosesan kamera", locale)} value={number(analytics?.alerts.observedCameraHours, 2, locale)} note={tx("Jumlah jam dari laporan gambar yang diproses", locale)} tone="blue" />
       </> : <>
-        <MetricCard icon={<Activity size={18} />} label="Evaluation runs" value={number(analytics?.evaluation.runCount, 0)} note={`Controlled ${analytics?.evaluation.split ?? "test"}-split records`} tone="teal" />
-        <MetricCard icon={<Eye size={18} />} label="Precision" value={percent(analytics?.evaluation.precision)} note="Unavailable until annotated evaluations are submitted" tone="blue" />
-        <MetricCard icon={<ArrowDownRight size={18} />} label="Miss rate" value={percent(analytics?.evaluation.missRate)} note="Based on explicitly submitted TP/FP/FN" tone="amber" />
-        <MetricCard icon={<Clock3 size={18} />} label="Median receipt latency" value={analytics?.latencyMs.median == null ? "—" : `${number(analytics.latencyMs.median)} ms`} note={analytics?.latencyMs.basis || "Backend measurement only"} tone="rose" />
+        <MetricCard icon={<Activity size={18} />} label={tx("Jumlah pengujian", locale)} value={number(analytics?.evaluation.runCount, 0, locale)} note={locale === "en" ? `${label(analytics?.evaluation.split ?? "test", locale)} data with labels` : `Data ${label(analytics?.evaluation.split ?? "test", locale)} yang sudah diberi label`} tone="teal" />
+        <MetricCard icon={<Eye size={18} />} label={tx("Ketepatan deteksi", locale)} value={percent(analytics?.evaluation.precision, locale)} note={tx("Memerlukan data uji yang sudah diberi label", locale)} tone="blue" />
+        <MetricCard icon={<ArrowDownRight size={18} />} label={tx("Tingkat terlewat", locale)} value={percent(analytics?.evaluation.missRate, locale)} note={tx("Kejadian pada data uji yang tidak ditemukan AI", locale)} tone="amber" />
+        <MetricCard icon={<Clock3 size={18} />} label={tx("Waktu pengiriman data", locale)} value={analytics?.latencyMs.median == null ? tx("—", locale) : `${number(analytics.latencyMs.median, undefined, locale)} ms`} note={displayText(analytics?.latencyMs.basis || tx("Dari waktu deteksi sampai diterima server", locale), locale)} tone="rose" />
       </>}
     </section>
-    <div className="section-title-row"><div><h2>{isOperational ? "Needs your attention" : "Evaluation overview"}</h2><p>{isOperational ? "Recent items from the review workflow." : "Controlled metrics are shown only when the API has labeled evaluation records."}</p></div><div className="live-indicator"><span className={`status-dot ${liveState === "connected" ? "dot-green" : "dot-amber"}`} />{liveState === "connected" ? "Connected" : liveState === "offline" ? "Not connected" : "Connecting"}</div></div>
+    <div className="section-title-row"><div><h2>{isOperational ? tx("Perlu perhatian Anda", locale) : tx("Ringkasan pengujian", locale)}</h2><p>{isOperational ? tx("Peringatan terbaru yang menunggu pemeriksaan.", locale) : tx("Hasil muncul setelah data uji yang sudah diberi label dimasukkan.", locale)}</p></div><div className="live-indicator"><span className={`status-dot ${liveState === "connected" ? "dot-green" : "dot-amber"}`} />{liveState === "connected" ? tx("Terhubung", locale) : liveState === "offline" ? tx("Belum terhubung", locale) : tx("Menghubungkan", locale)}</div></div>
     {isOperational ? <div className="overview-columns">
-      <section className="panel incident-panel"><div className="panel-header"><div><h3>Review queue</h3><p>Human decisions are recorded for audit.</p></div><button className="text-link" onClick={() => goTo("incidents")}>View queue <ArrowRight size={15} /></button></div>{incidents.length ? <div className="compact-list">{incidents.slice(0, 5).map((incident) => <button className="compact-row" key={incident.id} onClick={() => openIncident(incident.id)}><span className={`event-icon ${incident.status === "pending_human_review" ? "event-amber" : "event-gray"}`}><Eye size={16} /></span><span className="row-main"><strong>{titleCase(incident.eventType)}</strong><small>{incident.cameraId.slice(0, 8)} · {dateLabel(incident.detectedAt)}</small></span><span className="tag tag-review">Review</span><ArrowRight className="row-arrow" size={15} /></button>)}</div> : <EmptyState icon={<ShieldCheck size={20} />} title={loading ? "Loading review queue" : "No incidents need review"} text={loading ? "Connecting to the backend…" : "New indicators will appear here when the inference worker submits them."} />}</section>
-      <section className="panel alerts-panel"><div className="panel-header"><div><h3>Alert feed</h3><p>{liveState === "connected" ? "Live updates are enabled." : "Showing alerts from the latest refresh."}</p></div><span className="panel-count">{alerts.length}</span></div>{alerts.length ? <div className="alert-list">{alerts.slice(0, 5).map((alert) => <div className="alert-row" key={alert.id}><span className={`severity-mark severity-${alert.severity}`} /><div className="alert-copy"><strong>{titleCase(alert.eventType)}</strong><small>Camera {alert.cameraId.slice(0, 8)} · {dateLabel(alert.createdAt)}</small></div><span className={`tag ${alert.severity === "priority" ? "tag-priority" : alert.severity === "uncertain" ? "tag-muted" : "tag-review"}`}>{titleCase(alert.severity)}</span><button className="ack-button" title="Acknowledge alert" aria-label={`Acknowledge alert ${alert.id}`} onClick={() => acknowledge(alert.id)}><Check size={15} /></button></div>)}</div> : <EmptyState icon={<Bell size={20} />} title="No unacknowledged alerts" text="Alerts will be listed here after an indicator is received." />}</section>
-      <section className="panel camera-summary"><div className="panel-header"><div><h3>Camera health</h3><p>Heartbeat-based stream status.</p></div><button className="text-link" onClick={() => goTo("cameras")}>All cameras <ArrowRight size={15} /></button></div>{cameras.length ? <div className="camera-mini-list">{cameras.slice(0, 4).map((camera) => <div className="camera-mini" key={camera.id}><span className={`camera-mini-icon ${camera.status === "online" ? "camera-ok" : ""}`}><Camera size={16} /></span><span className="row-main"><strong>{camera.name}</strong><small>{camera.locationLabel}</small></span><span className={`camera-state ${camera.status === "online" ? "state-online" : "state-offline"}`}><span className="status-dot" />{titleCase(camera.status)}</span></div>)}</div> : <EmptyState icon={<Video size={20} />} title="No cameras registered" text={user.role === "administrator" ? "Add a camera from the Cameras page to begin setup." : "Ask an administrator to register a camera."} />}</section>
-      <section className="panel model-note"><div className="note-icon"><CircleHelp size={18} /></div><div><h3>Indicators are not conclusions</h3><p>Motion patterns and quality cues are uncalibrated review signals. They do not establish intent, identity, contact, consent, or harassment. A trained human reviewer makes every case decision.</p><button className="text-link" onClick={() => goTo("analytics")}>Review measurement basis <ArrowRight size={15} /></button></div></section>
-    </div> : <div className="overview-columns analytics-overview"><EvaluationSummary analytics={analytics} goTo={() => goTo("analytics")} /><section className="panel model-note"><div className="note-icon"><CircleHelp size={18} /></div><div><h3>Model validation is still in progress</h3><p>These metrics remain blank until controlled, reviewed evaluation counts are registered. MOT17 can assess tracking quality, but it does not label harassment or intent.</p><button className="text-link" onClick={() => goTo("analytics")}>Open analytics <ArrowRight size={15} /></button></div></section></div>}
+      <section className="panel incident-panel"><div className="panel-header"><div><h3>{tx("Periksa peringatan", locale)}</h3><p>{tx("Keputusan petugas disimpan dalam riwayat pemeriksaan.", locale)}</p></div><button className="text-link" onClick={() => goTo("incidents")}>{tx("Lihat daftar", locale)} <ArrowRight size={15} /></button></div>{incidents.length ? <div className="compact-list">{incidents.slice(0, 5).map((incident) => <button className="compact-row" key={incident.id} onClick={() => openIncident(incident.id)}><span className={`event-icon ${incident.status === "pending_human_review" ? "event-amber" : "event-gray"}`}><Eye size={16} /></span><span className="row-main"><strong>{label(incident.eventType, locale)}</strong><small>{displayText(incident.cameraId, locale)} {tx("·", locale)} {dateLabel(incident.detectedAt, locale)}</small></span><span className="tag tag-review">{tx("Periksa", locale)}</span><ArrowRight className="row-arrow" size={15} /></button>)}</div> : <EmptyState icon={<ShieldCheck size={20} />} title={loading ? tx("Memuat daftar pemeriksaan", locale) : tx("Belum ada peringatan untuk diperiksa", locale)} text={loading ? tx("Menghubungkan ke server…", locale) : tx("Peringatan muncul di sini saat program kamera menemukan pola yang perlu diperiksa.", locale)} />}</section>
+      <section className="panel alerts-panel"><div className="panel-header"><div><h3>{tx("Peringatan terbaru", locale)}</h3><p>{liveState === "connected" ? tx("Peringatan baru akan muncul otomatis.", locale) : tx("Menampilkan peringatan dari pembaruan terakhir.", locale)}</p></div><span className="panel-count">{alerts.length}</span></div>{alerts.length ? <div className="alert-list">{alerts.slice(0, 5).map((alert) => <div className="alert-row" key={alert.id}><span className={`severity-mark severity-${alert.severity}`} /><div className="alert-copy"><strong>{label(alert.eventType, locale)}</strong><small>{displayText(alert.cameraId, locale)} {tx("·", locale)} {dateLabel(alert.createdAt, locale)}</small></div><span className={`tag ${alert.severity === "priority" ? "tag-priority" : alert.severity === "uncertain" ? "tag-muted" : "tag-review"}`}>{label(alert.severity, locale)}</span><button className="ack-button" title={tx("Tandai sudah dilihat", locale)} aria-label={locale === "en" ? `Mark alert ${alert.id} as seen` : `Tandai peringatan ${alert.id} sudah dilihat`} onClick={() => acknowledge(alert.id)}><Check size={15} /></button></div>)}</div> : <EmptyState icon={<Bell size={20} />} title={tx("Tidak ada peringatan yang belum dilihat", locale)} text={tx("Peringatan tampil di sini setelah hasil deteksi diterima.", locale)} />}</section>
+      <section className="panel camera-summary"><div className="panel-header"><div><h3>{tx("Kondisi kamera", locale)}</h3><p>{tx("Status berdasarkan laporan pemrosesan terbaru.", locale)}</p></div><button className="text-link" onClick={() => goTo("cameras")}>{tx("Lihat kamera", locale)} <ArrowRight size={15} /></button></div>{cameras.length ? <div className="camera-mini-list">{cameras.slice(0, 4).map((camera) => <div className="camera-mini" key={camera.id}><span className={`camera-mini-icon ${camera.status === "online" ? "camera-ok" : ""}`}><Camera size={16} /></span><span className="row-main"><strong>{displayText(camera.name, locale)}</strong><small>{displayText(camera.locationLabel, locale)}</small></span><span className={`camera-state ${camera.status === "online" ? "state-online" : "state-offline"}`}><span className="status-dot" />{label(camera.status, locale)}</span></div>)}</div> : <EmptyState icon={<Video size={20} />} title={tx("Belum ada kamera terdaftar", locale)} text={user.role === "administrator" ? tx("Buka menu Kamera untuk menambahkan kamera.", locale) : tx("Minta pengelola menambahkan kamera.", locale)} />}</section>
+      <section className="panel model-note"><div className="note-icon"><CircleHelp size={18} /></div><div><h3>{tx("Apa arti peringatan AI?", locale)}</h3><p>{tx("SafeVision mencari pola gerakan yang perlu diperhatikan. Gerakan biasa juga bisa memicu peringatan. Petugas perlu melihat situasi dan konteksnya sebelum mengambil keputusan. Skor AI bukan persentase kemungkinan pelecehan.", locale)}</p><button className="text-link" onClick={() => goTo("analytics")}>{tx("Lihat penjelasan hasil", locale)} <ArrowRight size={15} /></button></div></section>
+    </div> : <div className="overview-columns analytics-overview"><EvaluationSummary analytics={analytics} goTo={() => goTo("analytics")} /><section className="panel model-note"><div className="note-icon"><CircleHelp size={18} /></div><div><h3>{tx("Kemampuan AI masih diuji", locale)}</h3><p>{tx("Hasil akan terisi setelah data pengujian dimasukkan. Dataset MOT17 menguji pelacakan orang; hasilnya belum mengukur kemampuan mendeteksi pelecehan.", locale)}</p><button className="text-link" onClick={() => goTo("analytics")}>{tx("Buka statistik", locale)} <ArrowRight size={15} /></button></div></section></div>}
   </>;
 }
 
 function MetricCard({ icon, label, value, note, tone }: { icon: React.ReactNode; label: string; value: string; note: string; tone: string }) {
-  return <article className="metric-card"><div className={`metric-icon metric-${tone}`}>{icon}</div><div className="metric-label">{label}</div><div className="metric-value">{value}</div><div className="metric-note">{note}</div></article>;
+  const locale = useLanguage();
+  return <article className="metric-card"><div className={`metric-icon metric-${tone}`}>{icon}</div><div className="metric-label">{tx(label, locale)}</div><div className="metric-value">{value}</div><div className="metric-note">{tx(note, locale)}</div></article>;
 }
-function EmptyState({ icon, title, text }: { icon: React.ReactNode; title: string; text: string }) { return <div className="empty-state"><span className="empty-icon">{icon}</span><strong>{title}</strong><span>{text}</span></div>; }
+function EmptyState({ icon, title, text }: { icon: React.ReactNode; title: string; text: string }) {
+  const locale = useLanguage(); return <div className="empty-state"><span className="empty-icon">{icon}</span><strong>{tx(title, locale)}</strong><span>{tx(text, locale)}</span></div>; }
 
 function IncidentQueue({ incidents, total, search, setSearch, loading, openIncident }: { incidents: Incident[]; total: number; search: string; setSearch: (value: string) => void; loading: boolean; openIncident: (id: string) => void }) {
-  return <section className="panel table-panel"><div className="table-toolbar"><div><h2>Pending indicators</h2><p>{total} awaiting human review · no automatic decisions</p></div><label className="search-field"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search event, camera, reason" aria-label="Search incidents" />{search && <button aria-label="Clear search" onClick={() => setSearch("")}><X size={14} /></button>}</label></div>{incidents.length ? <div className="table-scroll"><table><thead><tr><th>Indicator</th><th>Camera</th><th>Detected</th><th>Model</th><th>Score <span className="th-help" title="Uncalibrated review signal, not probability"><CircleHelp size={13} /></span></th><th>Status</th><th /></tr></thead><tbody>{incidents.map((incident) => <tr key={incident.id} onClick={() => openIncident(incident.id)}><td><strong>{titleCase(incident.eventType)}</strong><small>{incident.reasons[0] || "Observable movement indicator"}</small></td><td className="mono-cell">{incident.cameraId.slice(0, 10)}</td><td>{dateLabel(incident.detectedAt)}</td><td>{incident.modelVersion}</td><td><span className="score-cell">{number(incident.riskScore * 100, 0)}<small>/100</small></span></td><td><span className="tag tag-review">Pending review</span></td><td><button className="row-open" aria-label="Open incident"><ArrowRight size={16} /></button></td></tr>)}</tbody></table></div> : <EmptyState icon={<ShieldCheck size={20} />} title={loading ? "Loading incidents" : search ? "No matching indicators" : "Queue is clear"} text={loading ? "Fetching current review items…" : search ? "Try another search term." : "There are no pending indicators in the selected period."} />}</section>;
+  const locale = useLanguage();
+  return <section className="panel table-panel"><div className="table-toolbar"><div><h2>{tx("Peringatan yang perlu diperiksa", locale)}</h2><p>{number(total, 0, locale)} {tx("menunggu pemeriksaan petugas · keputusan oleh manusia", locale)}</p></div><label className="search-field"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tx("Cari jenis, kamera, atau alasan", locale)} aria-label={tx("Cari peringatan", locale)} />{search && <button aria-label={tx("Hapus pencarian", locale)} onClick={() => setSearch("")}><X size={14} /></button>}</label></div>{incidents.length ? <div className="table-scroll"><table><thead><tr><th>{tx("Jenis peringatan", locale)}</th><th>{tx("Kamera", locale)}</th><th>{tx("Waktu terdeteksi", locale)}</th><th>{tx("Versi AI", locale)}</th><th>{tx("Skor", locale)} <span className="th-help" title={tx("Nilai dari aturan AI untuk mengarahkan pemeriksaan. Bukan persentase kemungkinan pelecehan.", locale)}><CircleHelp size={13} /></span></th><th>{tx("Status", locale)}</th><th /></tr></thead><tbody>{incidents.map((incident) => <tr key={incident.id} onClick={() => openIncident(incident.id)}><td><strong>{label(incident.eventType, locale)}</strong><small>{displayText(incident.reasons[0] || tx("Pola gerakan yang perlu diperiksa", locale), locale)}</small></td><td className="mono-cell">{displayText(incident.cameraId, locale)}</td><td>{dateLabel(incident.detectedAt, locale)}</td><td>{incident.modelVersion}</td><td><span className="score-cell">{number(incident.riskScore * 100, 0, locale)}<small>{tx("/100", locale)}</small></span></td><td><span className="tag tag-review">{tx("Menunggu pemeriksaan", locale)}</span></td><td><button className="row-open" aria-label={tx("Buka rincian peringatan", locale)}><ArrowRight size={16} /></button></td></tr>)}</tbody></table></div> : <EmptyState icon={<ShieldCheck size={20} />} title={loading ? tx("Memuat peringatan", locale) : search ? tx("Peringatan tidak ditemukan", locale) : tx("Daftar pemeriksaan kosong", locale)} text={loading ? tx("Mengambil daftar pemeriksaan terbaru…", locale) : search ? tx("Coba kata pencarian lain.", locale) : tx("Belum ada peringatan yang menunggu pemeriksaan.", locale)} />}</section>;
 }
 
 function CameraPage({ cameras, loading, isAdmin, onAdd, onStop, stoppingCameraId }: {
   cameras: CameraRecord[]; loading: boolean; isAdmin: boolean; onAdd: () => void;
   onStop: (camera: CameraRecord) => Promise<void>; stoppingCameraId: string | null;
 }) {
+  const locale = useLanguage();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = cameras.find((camera) => camera.id === selectedId)
     ?? cameras.find((camera) => !camera.id.startsWith("safevision-demo-") && camera.isEnabled);
   return <section className="panel table-panel">
-    <div className="table-toolbar"><div><h2>Cameras and live detection</h2><p>Select a camera to see processed frames. Online status is based on worker heartbeats.</p></div>{isAdmin && <button className="button button-primary" onClick={onAdd}><Camera size={16} /> Add camera</button>}</div>
+    <div className="table-toolbar"><div><h2>{tx("Kamera dan hasil deteksi", locale)}</h2><p>{tx("Pilih kamera untuk melihat gambar. Status aktif berarti program kamera baru mengirim laporan pemrosesan.", locale)}</p></div>{isAdmin && <button className="button button-primary" onClick={onAdd}><Camera size={16} /> {tx("Tambah kamera", locale)}</button>}</div>
     {selected && <LiveCameraPreview camera={selected} />}
     {cameras.length ? <div className="camera-grid">{cameras.map((camera) => <article className="camera-card" key={camera.id}>
-      <div className="camera-card-top"><div className={`camera-card-icon ${camera.status === "online" ? "camera-ok" : ""}`}><Video size={18} /></div><span className={`camera-state ${camera.status === "online" ? "state-online" : "state-offline"}`}><span className="status-dot" />{titleCase(camera.status)}</span></div>
-      <h3>{camera.name}</h3><p className="camera-location">{camera.locationLabel}</p><div className="camera-card-rule" />
-      <div className="camera-detail"><span>Last heartbeat</span><strong>{dateLabel(camera.lastHeartbeatAt)}</strong></div><div className="camera-detail"><span>Configuration</span><strong>{camera.isEnabled ? "Enabled" : "Disabled"}</strong></div><div className="camera-id">ID {camera.id}</div>
-      <div className="camera-card-actions">{!camera.id.startsWith("safevision-demo-") && <button className="button button-primary" onClick={() => setSelectedId(camera.id)} disabled={!camera.isEnabled}><Video size={14} />View detection</button>}
-        {isAdmin && camera.isEnabled && <button className="button button-quiet" disabled={stoppingCameraId === camera.id} onClick={() => void onStop(camera)}>{stoppingCameraId === camera.id ? "Stopping…" : "Stop camera"}</button>}
+      <div className="camera-card-top"><div className={`camera-card-icon ${camera.status === "online" ? "camera-ok" : ""}`}><Video size={18} /></div><span className={`camera-state ${camera.status === "online" ? "state-online" : "state-offline"}`}><span className="status-dot" />{label(camera.status, locale)}</span></div>
+      <h3>{displayText(camera.name, locale)}</h3><p className="camera-location">{displayText(camera.locationLabel, locale)}</p><div className="camera-card-rule" />
+      <div className="camera-detail"><span>{tx("Laporan terakhir", locale)}</span><strong>{dateLabel(camera.lastHeartbeatAt, locale)}</strong></div><div className="camera-detail"><span>{tx("Pengaturan", locale)}</span><strong>{camera.isEnabled ? tx("Diaktifkan", locale) : tx("Dinonaktifkan", locale)}</strong></div><div className="camera-id">{tx("ID", locale)} {camera.id}</div>
+      <div className="camera-card-actions">{!camera.id.startsWith("safevision-demo-") && <button className="button button-primary" onClick={() => setSelectedId(camera.id)} disabled={!camera.isEnabled}><Video size={14} />{tx("Lihat deteksi", locale)}</button>}
+        {isAdmin && camera.isEnabled && <button className="button button-quiet" disabled={stoppingCameraId === camera.id} onClick={() => void onStop(camera)}>{stoppingCameraId === camera.id ? tx("Menghentikan…", locale) : tx("Hentikan kamera", locale)}</button>}
       </div>
-    </article>)}</div> : <EmptyState icon={<Video size={20} />} title={loading ? "Loading cameras" : "No cameras registered"} text={isAdmin ? "Add a camera to store its encrypted stream configuration." : "Ask an administrator to register a camera."} />}
+    </article>)}</div> : <EmptyState icon={<Video size={20} />} title={loading ? tx("Memuat kamera", locale) : tx("Belum ada kamera terdaftar", locale)} text={isAdmin ? tx("Tambahkan kamera untuk menyimpan pengaturan koneksinya.", locale) : tx("Minta pengelola menambahkan kamera.", locale)} />}
   </section>;
 }
 
 function AnalyticsPage({ analytics, split, setSplit, loading }: { analytics: Analytics | null; split: "test" | "validation"; setSplit: (split: "test" | "validation") => void; loading: boolean }) {
+  const locale = useLanguage();
   const evalData = analytics?.evaluation;
-  return <div className="analytics-layout"><section className="panel analytics-panel"><div className="table-toolbar"><div><h2>Controlled evaluation</h2><p>Metrics require explicit ground-truth counts. Human-review outcomes are separate.</p></div><label className="select-field">Split<select value={split} onChange={(event) => setSplit(event.target.value as "test" | "validation")}><option value="test">Test</option><option value="validation">Validation</option></select><ChevronDown size={14} /></label></div><div className="evaluation-grid"><EvalMetric label="Precision" value={percent(evalData?.precision)} /><EvalMetric label="Recall" value={percent(evalData?.recall)} /><EvalMetric label="F1 score" value={percent(evalData?.f1)} /><EvalMetric label="Miss rate" value={percent(evalData?.missRate)} /></div><div className="annotation-basis"><div className="basis-icon"><CircleHelp size={17} /></div><div><strong>{evalData?.runCount ? `${evalData.runCount} evaluation records` : loading ? "Loading evaluation records" : "No evaluation records yet"}</strong><p>{evalData?.basis || "Metrics come from explicitly submitted TP, FP, and FN annotations. No values are inferred from incident reviews."}</p>{evalData?.unavailableReason && <small>{evalData.unavailableReason}</small>}</div></div><div className="confusion-row"><div><span>True positives</span><strong>{number(evalData?.truePositives, 0)}</strong></div><div><span>False positives</span><strong>{number(evalData?.falsePositives, 0)}</strong></div><div><span>False negatives</span><strong>{number(evalData?.falseNegatives, 0)}</strong></div></div></section><section className="panel analytics-panel"><div className="panel-header"><div><h2>Operations</h2><p>Past 24 hours · backend-reported</p></div><a className="button button-quiet export-button" href="/api/backend/analytics/export.csv"><Download size={15} /> Export CSV</a></div><div className="operation-list"><OperationMetric label="Camera availability" value={analytics ? `${analytics.cameras.online} / ${analytics.cameras.total}` : "—"} note="Recent worker heartbeat" /><OperationMetric label="Observed camera hours" value={number(analytics?.alerts.observedCameraHours, 2)} note="Frames processed in reported windows" /><OperationMetric label="Reviewed false alerts / camera hour" value={number(analytics?.alerts.falseAlertsPerCameraHour, 3)} note={analytics?.alerts.rateUnavailableReason || analytics?.alerts.rateBasis || "—"} /><OperationMetric label="Review acceptance rate" value={percent(analytics?.review.acceptanceRate)} note={`${number(analytics?.review.decided, 0)} confirmed or rejected decisions`} /><OperationMetric label="Receipt latency · median / p95" value={analytics?.latencyMs.count ? `${number(analytics.latencyMs.median)} / ${number(analytics.latencyMs.p95)} ms` : "—"} note={analytics?.latencyMs.basis || "Backend receipt latency"} /></div></section><div className="measurement-note"><ShieldCheck size={17} /><p>Measures are limited to submitted data and selected time range. MOT17 tracking annotations do not measure harassment detection quality.</p></div></div>;
+  return <div className="analytics-layout"><section className="panel analytics-panel"><div className="table-toolbar"><div><h2>{tx("Hasil pengujian AI", locale)}</h2><p>{tx("AI dibandingkan dengan data uji yang sudah diberi label. Hasil pemeriksaan petugas dihitung terpisah.", locale)}</p></div><label className="select-field">{tx("Kelompok data", locale)}<select value={split} onChange={(event) => setSplit(event.target.value as "test" | "validation")}><option value="test">{tx("Pengujian", locale)}</option><option value="validation">{tx("Validasi", locale)}</option></select><ChevronDown size={14} /></label></div><div className="evaluation-grid"><EvalMetric label={tx("Ketepatan deteksi", locale)} value={percent(evalData?.precision, locale)} /><EvalMetric label={tx("Cakupan deteksi", locale)} value={percent(evalData?.recall, locale)} /><EvalMetric label={tx("Nilai gabungan (F1)", locale)} value={percent(evalData?.f1, locale)} /><EvalMetric label={tx("Tingkat terlewat", locale)} value={percent(evalData?.missRate, locale)} /></div><div className="annotation-basis"><div className="basis-icon"><CircleHelp size={17} /></div><div><strong>{evalData?.runCount ? `${number(evalData.runCount, 0, locale)} hasil pengujian` : loading ? tx("Memuat hasil pengujian", locale) : tx("Belum ada hasil pengujian", locale)}</strong><p>{displayText(evalData?.basis || tx("Nilai dihitung dari deteksi benar, deteksi salah, dan kejadian yang terlewat pada data uji.", locale), locale)}</p>{evalData?.unavailableReason && <small>{displayText(evalData.unavailableReason, locale)}</small>}</div></div><div className="confusion-row"><div><span>{tx("Deteksi benar", locale)}</span><strong>{number(evalData?.truePositives, 0, locale)}</strong></div><div><span>{tx("Deteksi salah", locale)}</span><strong>{number(evalData?.falsePositives, 0, locale)}</strong></div><div><span>{tx("Kejadian terlewat", locale)}</span><strong>{number(evalData?.falseNegatives, 0, locale)}</strong></div></div></section><section className="panel analytics-panel"><div className="panel-header"><div><h2>{tx("Aktivitas kamera", locale)}</h2><p>{tx("24 jam terakhir · berdasarkan laporan server", locale)}</p></div><a className="button button-quiet export-button" href="/api/backend/analytics/export.csv"><Download size={15} /> {tx("Unduh data CSV", locale)}</a></div><div className="operation-list"><OperationMetric label={tx("Kamera aktif / terdaftar", locale)} value={analytics ? `${analytics.cameras.online} / ${analytics.cameras.total}` : tx("—", locale)} note={tx("Berdasarkan laporan pemrosesan terbaru", locale)} /><OperationMetric label={tx("Jam pemrosesan kamera", locale)} value={number(analytics?.alerts.observedCameraHours, 2, locale)} note={tx("Jumlah waktu pemrosesan yang dilaporkan kamera", locale)} /><OperationMetric label={tx("Peringatan ditolak per jam kamera", locale)} value={number(analytics?.alerts.falseAlertsPerCameraHour, 3, locale)} note={displayText(analytics?.alerts.rateUnavailableReason || analytics?.alerts.rateBasis || tx("—", locale), locale)} /><OperationMetric label={tx("Pola gerakan dikonfirmasi", locale)} value={percent(analytics?.review.acceptanceRate, locale)} note={`${number(analytics?.review.decided, 0, locale)} keputusan menerima atau menolak pola gerakan. Bukan ukuran akurasi AI.`} /><OperationMetric label={tx("Waktu pengiriman · median / p95", locale)} value={analytics?.latencyMs.count ? `${number(analytics.latencyMs.median, undefined, locale)} / ${number(analytics.latencyMs.p95, undefined, locale)} ms` : tx("—", locale)} note={displayText(analytics?.latencyMs.basis || tx("Waktu dari deteksi sampai diterima server", locale), locale) + " Median adalah nilai tengah; p95 berarti 95% data diterima dalam waktu tersebut atau lebih cepat."} /></div></section><div className="measurement-note"><ShieldCheck size={17} /><p>{tx("Hasil hanya berlaku untuk data dan rentang waktu yang dipilih. Pengujian pelacakan orang dengan MOT17 belum mengukur ketepatan deteksi pelecehan.", locale)}</p></div></div>;
 }
-function EvalMetric({ label, value }: { label: string; value: string }) { return <div className="eval-metric"><span>{label}</span><strong>{value}</strong><div className="metric-track"><span style={{ width: value === "—" ? "0%" : value }} /></div></div>; }
-function OperationMetric({ label, value, note }: { label: string; value: string; note: string }) { return <div className="operation-metric"><div><span>{label}</span><small>{note}</small></div><strong>{value}</strong></div>; }
-function EvaluationSummary({ analytics, goTo }: { analytics: Analytics | null; goTo: () => void }) { return <section className="panel evaluation-summary"><div className="panel-header"><div><h3>Controlled evaluation</h3><p>Only explicitly annotated results are shown.</p></div><span className="summary-icon"><Activity size={18} /></span></div><div className="summary-stats"><div><small>Precision</small><strong>{percent(analytics?.evaluation.precision)}</strong></div><div><small>Recall</small><strong>{percent(analytics?.evaluation.recall)}</strong></div><div><small>F1</small><strong>{percent(analytics?.evaluation.f1)}</strong></div></div><div className="summary-empty">{analytics?.evaluation.runCount ? `${analytics.evaluation.runCount} records in the ${analytics.evaluation.split} split.` : "No evaluation data submitted yet. Metrics remain unavailable until reviewed labels are recorded."}</div><button className="text-link" onClick={goTo}>View evaluation details <ArrowRight size={15} /></button></section>; }
+function EvalMetric({ label, value }: { label: string; value: string }) {
+  const locale = useLanguage();
+  const explanations: Record<string, string> = {
+    "Ketepatan deteksi": "Dari semua hasil deteksi AI, berapa yang benar menurut data uji.",
+    "Cakupan deteksi": "Dari semua kejadian pada data uji, berapa yang berhasil ditemukan AI.",
+    "Nilai gabungan (F1)": "Nilai yang menggabungkan ketepatan dan cakupan deteksi.",
+    "Tingkat terlewat": "Bagian kejadian pada data uji yang tidak berhasil ditemukan AI.",
+  };
+  const explanationsEn: Record<string, string> = { Precision: "Of all AI detections, how many were correct according to the evaluation data.", Recall: "Of all events in the evaluation data, how many the AI found.", "Combined score (F1)": "A combined measure of precision and recall.", "Miss rate": "The share of events in the evaluation data that the AI did not find." };
+  return <div className="eval-metric"><span>{tx(label, locale)}</span><strong>{value}</strong><div className="metric-track"><span style={{ width: value === "—" ? "0%" : value.replace(",", ".") }} /></div><small>{locale === "en" ? explanationsEn[label] : explanations[label]}</small></div>;
+}
+function OperationMetric({ label, value, note }: { label: string; value: string; note: string }) {
+  const locale = useLanguage(); return <div className="operation-metric"><div><span>{tx(label, locale)}</span><small>{tx(note, locale)}</small></div><strong>{value}</strong></div>; }
+function EvaluationSummary({ analytics, goTo }: { analytics: Analytics | null; goTo: () => void }) {
+  const locale = useLanguage(); return <section className="panel evaluation-summary"><div className="panel-header"><div><h3>{tx("Hasil pengujian AI", locale)}</h3><p>{tx("Hanya hasil dari data uji yang sudah diberi label.", locale)}</p></div><span className="summary-icon"><Activity size={18} /></span></div><div className="summary-stats"><div><small>{tx("Ketepatan deteksi", locale)}</small><strong>{percent(analytics?.evaluation.precision, locale)}</strong></div><div><small>{tx("Cakupan deteksi", locale)}</small><strong>{percent(analytics?.evaluation.recall, locale)}</strong></div><div><small>{tx("F1", locale)}</small><strong>{percent(analytics?.evaluation.f1, locale)}</strong></div></div><div className="summary-empty">{analytics?.evaluation.runCount ? (locale === "en" ? `${number(analytics.evaluation.runCount, 0, locale)} results in the ${label(analytics.evaluation.split, locale)} split.` : `${number(analytics.evaluation.runCount, 0, locale)} hasil dari kelompok ${label(analytics.evaluation.split, locale)}.`) : tx("Belum ada data pengujian yang dimasukkan. Nilai belum dapat dihitung.", locale)}</div><button className="text-link" onClick={goTo}>{tx("Lihat rincian pengujian", locale)} <ArrowRight size={15} /></button></section>; }
 
 function IncidentDrawer({ incident, decision, setDecision, notes, setNotes, saving, onClose, onSubmit }: { incident: IncidentDetail; decision: string; setDecision: (value: string) => void; notes: string; setNotes: (value: string) => void; saving: boolean; onClose: () => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
-  return <div className="overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><aside className="drawer" role="dialog" aria-modal="true" aria-labelledby="incident-title"><div className="drawer-head"><div><div className="eyebrow">INCIDENT DETAIL</div><span className="tag tag-review">{titleCase(incident.status)}</span></div><button className="icon-button" onClick={onClose} aria-label="Close details"><X size={19} /></button></div><h2 id="incident-title">{titleCase(incident.eventType)}</h2><p className="drawer-lede">This is an observable motion indicator for human review, not a conclusion about intent or behavior.</p><div className="detail-grid"><DetailField label="Camera" value={incident.cameraId} /><DetailField label="Detected" value={dateLabel(incident.detectedAt)} /><DetailField label="Model version" value={incident.modelVersion} /><DetailField label="Review signal" value={`${number(incident.riskScore * 100, 0)} / 100`} /><DetailField label="API receipt" value={dateLabel(incident.receivedAt)} /><DetailField label="Receipt latency" value={`${number(incident.latencyMs)} ms`} /></div><section className="reason-box"><h3>Indicator reasons</h3>{incident.reasons.length ? <ul>{incident.reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul> : <p>No reason detail was provided.</p>}<small>Confidence-like values are uncalibrated heuristics.</small></section><section className="reason-box quality-box"><h3>Frame quality metadata</h3><div className="quality-tags">{Object.entries(incident.quality || {}).map(([key, value]) => <span key={key}><b>{titleCase(key)}:</b> {String(value)}</span>)}</div></section>{incident.reviews.length > 0 && <section className="review-history"><h3>Previous reviews</h3>{incident.reviews.map((review) => <div key={review.id}><span className="tag tag-muted">{titleCase(review.decision)}</span><time>{dateLabel(review.reviewedAt)}</time>{review.notes && <p>{review.notes}</p>}</div>)}</section>}<form className="review-form" onSubmit={onSubmit}><h3>Record a human decision</h3><label>Decision<select value={decision} onChange={(event) => setDecision(event.target.value)}><option value="confirmed">Confirm observable indicator</option><option value="rejected">Reject indicator</option><option value="uncertain">Mark uncertain</option></select></label><label>Review notes<textarea maxLength={2000} rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Describe what was observable. Avoid identity or intent claims." /></label><div className="modal-actions"><button type="button" className="button button-quiet" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={saving}>{saving ? "Saving…" : "Save review"}</button></div></form></aside></div>;
+  const locale = useLanguage();
+  return <div className="overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><aside className="drawer" role="dialog" aria-modal="true" aria-labelledby="incident-title"><div className="drawer-head"><div><div className="eyebrow">{tx("RINCIAN PERINGATAN", locale)}</div><span className="tag tag-review">{label(incident.status, locale)}</span></div><button className="icon-button" onClick={onClose} aria-label={tx("Tutup rincian", locale)}><X size={19} /></button></div><h2 id="incident-title">{label(incident.eventType, locale)}</h2><p className="drawer-lede">{tx("Sistem menandai pola gerakan untuk diperiksa. Peringatan ini belum membuktikan bahwa pelecehan terjadi.", locale)}</p><div className="detail-grid"><DetailField label={tx("Kamera", locale)} value={displayText(incident.cameraId, locale)} /><DetailField label={tx("Waktu terdeteksi", locale)} value={dateLabel(incident.detectedAt, locale)} /><DetailField label={tx("Versi AI", locale)} value={incident.modelVersion} /><DetailField label={tx("Skor pemeriksaan", locale)} value={`${number(incident.riskScore * 100, 0, locale)} / 100`} /><DetailField label={tx("Diterima server", locale)} value={dateLabel(incident.receivedAt, locale)} /><DetailField label={tx("Waktu pengiriman", locale)} value={`${number(incident.latencyMs, undefined, locale)} ms`} /></div><section className="reason-box"><h3>{tx("Mengapa peringatan muncul?", locale)}</h3>{incident.reasons.length ? <ul>{incident.reasons.map((reason, index) => <li key={index}>{displayText(reason, locale)}</li>)}</ul> : <p>{tx("Belum ada penjelasan alasan dari sistem.", locale)}</p>}<small>{tx("Skor berasal dari aturan gerakan. Angka ini bukan ukuran akurasi atau kemungkinan pelecehan.", locale)}</small></section><section className="reason-box quality-box"><h3>{tx("Kondisi gambar", locale)}</h3><div className="quality-tags">{Object.entries(incident.quality || {}).map(([key, value]) => <span key={key}><b>{label(key, locale)}{tx(":", locale)}</b> {qualityValue(key, value, locale)}</span>)}</div></section>{incident.reviews.length > 0 && <section className="review-history"><h3>{tx("Riwayat pemeriksaan", locale)}</h3>{incident.reviews.map((review) => <div key={review.id}><span className="tag tag-muted">{label(review.decision, locale)}</span><time>{dateLabel(review.reviewedAt, locale)}</time>{review.notes && <p>{review.notes}</p>}</div>)}</section>}<form className="review-form" onSubmit={onSubmit}><h3>{tx("Simpan hasil pemeriksaan", locale)}</h3><label>{tx("Keputusan", locale)}<select value={decision} onChange={(event) => setDecision(event.target.value)}><option value="confirmed">{tx("Pola gerakan terlihat", locale)}</option><option value="rejected">{tx("Peringatan tidak sesuai", locale)}</option><option value="uncertain">{tx("Belum dapat dipastikan", locale)}</option></select></label><label>{tx("Catatan pemeriksaan", locale)}<textarea maxLength={2000} rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder={tx("Jelaskan gerakan yang terlihat dan alasan keputusan Anda. Jangan menebak niat seseorang.", locale)} /></label><div className="modal-actions"><button type="button" className="button button-quiet" onClick={onClose}>{tx("Batal", locale)}</button><button className="button button-primary" disabled={saving}>{saving ? tx("Menyimpan…", locale) : tx("Simpan pemeriksaan", locale)}</button></div></form></aside></div>;
 }
-function DetailField({ label, value }: { label: string; value: string }) { return <div><span>{label}</span><strong>{value}</strong></div>; }
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) { return <div className="overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-heading"><h2 id="modal-title">{title}</h2><button className="icon-button" onClick={onClose} aria-label="Close"><X size={18} /></button></div>{children}</section></div>; }
-function AccessNotice() { return <section className="panel access-notice"><ShieldCheck size={24} /><h2>Access is role limited</h2><p>Your account can view aggregate analytics. Camera configuration and incident details are available to security officers, supervisors, and administrators.</p></section>; }
+function DetailField({ label, value }: { label: string; value: string }) {
+  const locale = useLanguage(); return <div><span>{tx(label, locale)}</span><strong>{value}</strong></div>; }
+function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  const locale = useLanguage(); return <div className="overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-heading"><h2 id="modal-title">{tx(title, locale)}</h2><button className="icon-button" onClick={onClose} aria-label={tx("Tutup", locale)}><X size={18} /></button></div>{children}</section></div>; }
+function AccessNotice() {
+  const locale = useLanguage(); return <section className="panel access-notice"><ShieldCheck size={24} /><h2>{tx("Akses sesuai peran akun", locale)}</h2><p>{tx("Akun Anda dapat melihat ringkasan statistik. Pengaturan kamera dan rincian peringatan tersedia untuk petugas keamanan, pengawas, dan pengelola sistem.", locale)}</p></section>; }
