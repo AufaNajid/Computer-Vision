@@ -57,6 +57,7 @@ const english: Record<string, string> = {
   "Keputusan petugas disimpan dalam riwayat pemeriksaan.": "Staff decisions are saved in the review history.",
   "Lihat daftar": "View list",
   "Periksa": "Review",
+  "Lihat hasil pemeriksaan": "View review",
   "Peringatan terbaru": "Recent alerts",
   "Kondisi kamera": "Camera status",
   "Status berdasarkan laporan pemrosesan terbaru.": "Status based on the latest processing report.",

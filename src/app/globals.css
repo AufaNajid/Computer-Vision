@@ -142,4 +142,8 @@
 .clip-alert-list {list-style:none;padding:0;margin:0}
 .clip-alert-list li {display:flex;align-items:baseline;gap:12px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:13px}
 .clip-alert-list time {font-variant-numeric:tabular-nums;color:#526873;flex-shrink:0}
+.latest-alert-actions {display:flex;align-items:center;gap:8px;margin-left:auto}
+.latest-alert-actions .text-link {min-height:28px;text-align:left}
+.latest-alert-actions .ack-button {flex-shrink:0}
+.incident-clip video {display:block;width:100%;max-height:300px;margin-bottom:8px;border-radius:8px;background:#182a33}
 @media(max-width:950px){.camera-monitor,.clip-output-with-preview{grid-template-columns:minmax(0,1fr)}}
