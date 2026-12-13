@@ -29,6 +29,8 @@ export async function POST(request: NextRequest) {
       return errorResponse("Camera access required", 403);
     }
   } catch { return errorResponse("Backend unavailable", 503); }
+  const detector = request.headers.get("x-safevision-motion-detector") ?? "rules";
+  if (detector !== "rules" && detector !== "trajnet") return errorResponse("Unknown motion detector", 400);
   if (busy) return errorResponse("A video is being tracked", 409);
   if (!request.body || request.headers.get("content-type") !== "video/mp4") return errorResponse("MP4 required", 415);
   if (Number(request.headers.get("content-length")) > maxBytes) return errorResponse("File too large", 413);
@@ -69,7 +71,7 @@ export async function POST(request: NextRequest) {
     const input = path.join(dir, "input.mp4");
     await writeFile(input, body, { mode: 0o600 });
     const python = path.join(root, ".venv-inference", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
-    const proc = spawn(python, ["-u", "-m", "safevision_inference.clip_preview", input], {
+    const proc = spawn(python, ["-u", "-m", "safevision_inference.clip_preview", input, detector], {
       cwd: path.join(root, "inference"), windowsHide: true, stdio: ["ignore", "pipe", "inherit"],
       env: {
         ...process.env,

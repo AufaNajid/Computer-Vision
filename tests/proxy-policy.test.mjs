@@ -18,6 +18,18 @@ test("mutations require the exact application origin", () => {
   assert.equal(mutationOriginAllowed("http://localhost:3000", "http://localhost:3000", "http://127.0.0.1:3000"), false);
 });
 
+test("development accepts a same-origin loopback alias on the configured port", () => {
+  const configured = "http://127.0.0.1:3000";
+  const alias = "http://localhost:3000";
+  const otherPort = "http://localhost:3001";
+  const external = "http://example.com:3000";
+  assert.equal(mutationOriginAllowed(alias, alias, configured, true), true);
+  assert.equal(mutationOriginAllowed(alias, configured, configured, true), false);
+  assert.equal(mutationOriginAllowed(otherPort, otherPort, configured, true), false);
+  assert.equal(mutationOriginAllowed(external, external, configured, true), false);
+  assert.equal(mutationOriginAllowed(alias, alias, external, true), false);
+});
+
 test("response and QR control use authenticated routes with exact methods", () => {
   assert.equal(allowedProxyRoute("GET", "cameras/abc-123/report-code"), true);
   assert.equal(allowedProxyRoute("POST", "cameras/abc-123/report-code"), false);

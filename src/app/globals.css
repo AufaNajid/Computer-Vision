@@ -126,8 +126,7 @@
 .camera-feed button svg {flex-shrink:0}
 .clip-tracker {padding:20px;margin-bottom:16px}
 .clip-demo-controls {display:flex;align-items:flex-end;flex-wrap:wrap;gap:10px}
-.clip-file-label {display:grid;gap:6px;max-width:100%;font-size:13px;font-weight:600}
-.clip-demo-controls input {max-width:100%}
+.clip-file-name {margin:8px 0 0;overflow-wrap:anywhere}
 .clip-demo-controls select {padding:8px;border:1px solid var(--line);border-radius:8px;color:var(--ink);background:#fff}
 .clip-samples {margin-top:14px;font-size:13px}
 .clip-samples summary {cursor:pointer;color:var(--teal);font-weight:600}

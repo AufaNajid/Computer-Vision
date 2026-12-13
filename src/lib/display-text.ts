@@ -5,7 +5,7 @@ export const VIDEO_UPLOAD_CAMERA_ID = "safevision-video-upload";
 
 const labels: Record<string, string> = {
   anonymous_report: "Laporan anonim", need_assistance: "Saya perlu bantuan", unsafe_area: "Area terasa tidak aman", request_patrol: "Mohon patroli di lokasi",
-  repeated_following: "Berjalan searah dengan jarak stabil",
+  repeated_following: "Pola berjalan mengikuti",
   path_obstruction: "Mendekat lalu menjauh",
   abrupt_avoidance: "Perubahan arah mendadak",
   possible_unwanted_contact: "Dugaan kontak yang perlu diperiksa",
@@ -44,7 +44,7 @@ const labels: Record<string, string> = {
 
 const englishLabels: Record<string, string> = {
   anonymous_report: "Anonymous report", need_assistance: "I need assistance", unsafe_area: "This area feels unsafe", request_patrol: "Please patrol this area",
-  repeated_following: "Moving together at a steady distance", path_obstruction: "Approach then separate",
+  repeated_following: "Following movement pattern", path_obstruction: "Approach then separate",
   abrupt_avoidance: "Sudden change of direction", possible_unwanted_contact: "Possible contact requiring review",
   uncertain: "Uncertain", pending_human_review: "Awaiting review", confirmed: "Confirmed by staff",
   rejected: "Alert rejected", review: "Review needed", priority: "Priority", online: "Online", offline: "Offline",
@@ -63,7 +63,12 @@ const text: Record<string, string> = {
   "SYNTHETIC DEMO: Generated trajectories; no real incident or video.": "SIMULASI: Gerakan dibuat untuk latihan. Bukan kejadian atau video nyata.",
   "Image quality is too low for a reliable motion review.": "Gambar terlalu gelap atau kurang jelas untuk memeriksa gerakan dengan baik.",
   "Two temporary tracks moved in similar directions over time; ordinary shared routes can look similar.": "Dua orang bergerak searah selama beberapa waktu. Orang yang berjalan bersama juga dapat menghasilkan pola ini.",
+  "45 points: two tracks showed a following pattern.": "45 poin untuk pola berjalan mengikuti.",
+  "10 points: the following pattern continued for at least four seconds.": "+10 poin karena pola mengikuti berlanjut setidaknya empat detik.",
+  "15 points: the second track followed two turns by the first track.": "+15 poin karena orang di belakang mengikuti dua belokan orang di depan.",
+  "The experimental TrajNet++ model detected a following pattern in the video tracks.": "Model uji coba TrajNet++ menandai pola mengikuti dari lintasan orang di video.",
   "One temporary trajectory repeatedly crossed another visible path; crowd flow can cause this pattern.": "Sistem menandai pola pergerakan dua orang yang perlu diperiksa. Gerakan orang di tempat ramai juga dapat memicu pola ini.",
+  "One person slowed as another crossed their path ahead.": "Satu orang melambat saat orang lain melintas di depannya.",
   "A temporary track changed direction sharply; this can have many ordinary causes.": "Salah satu orang berubah arah secara mendadak. Hal ini juga bisa terjadi karena kegiatan biasa.",
   "Generated path crossing, supplied for practicing incident review.": "Contoh jalur yang berpotongan untuk latihan memeriksa peringatan.",
   "Generated similar-direction paths, supplied for practicing priority acknowledgement.": "Contoh gerakan searah untuk latihan menandai peringatan prioritas sebagai sudah dilihat.",
@@ -88,6 +93,7 @@ const englishText: Record<string, string> = {
   "Gambar terlalu gelap atau kurang jelas untuk memeriksa gerakan dengan baik.": "Image quality is too low for a reliable motion review.",
   "Dua orang bergerak searah selama beberapa waktu. Orang yang berjalan bersama juga dapat menghasilkan pola ini.": "Two temporary tracks moved in similar directions over time; ordinary shared routes can look similar.",
   "Sistem menandai pola pergerakan dua orang yang perlu diperiksa. Gerakan orang di tempat ramai juga dapat memicu pola ini.": "One temporary trajectory repeatedly crossed another visible path; crowd flow can cause this pattern.",
+  "Satu orang melambat saat orang lain melintas di depannya.": "One person slowed as another crossed their path ahead.",
   "Salah satu orang berubah arah secara mendadak. Hal ini juga bisa terjadi karena kegiatan biasa.": "A temporary track changed direction sharply; this can have many ordinary causes.",
   "Contoh jalur yang berpotongan untuk latihan memeriksa peringatan.": "Generated path crossing, supplied for practicing incident review.",
   "Contoh gerakan searah untuk latihan menandai peringatan prioritas sebagai sudah dilihat.": "Generated similar-direction paths, supplied for practicing priority acknowledgement.",

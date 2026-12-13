@@ -110,7 +110,7 @@ export function LiveCameraPreview({ camera }: {
     <div className="live-preview-image">
       {imageUrl ? <img src={imageUrl} alt={`${locale === "en" ? "Detected people and body positions from" : "Orang dan posisi tubuh yang terdeteksi dari"} ${displayText(camera.name, locale)}`} /> : <div className="live-preview-empty"><Camera size={34} /><span>{message}</span></div>}
     </div>
-    <div className="live-preview-caption"><span><span className={`status-dot ${fresh ? "dot-green" : "dot-amber"}`} />{message}</span><span>{locale === "en" ? "Blurred camera preview" : "Pratinjau kamera diburamkan"}</span></div>
+    <div className="live-preview-caption"><span><span className={`status-dot ${fresh ? "dot-green" : "dot-amber"}`} />{message}</span><span>{locale === "en" ? "Automatic face blur" : "Buram wajah otomatis"}</span></div>
     <p className="live-preview-help">{tx("Orang yang terdeteksi belum tentu memicu peringatan. Buka Periksa peringatan jika sistem menemukan pola gerakan. Jeda tampilan hanya menjeda layar; Hentikan kamera menghentikan pemrosesan.", locale)}</p>
   </section>;
 }

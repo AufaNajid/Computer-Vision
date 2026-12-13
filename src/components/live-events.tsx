@@ -5,7 +5,7 @@ import { Clock3, ArrowRight } from "lucide-react";
 import { useLanguage } from "@/lib/i18n";
 import { label } from "@/lib/display-text";
 
-type EventRow = { id: string; eventType: string; detectedAt: string; receivedAt: string; status: string };
+type EventRow = { id: string; eventType: string; detectedAt: string; receivedAt: string; status: string; riskScore: number | null };
 
 export function LiveEvents({ cameraId, update, open }: { cameraId: string; update: number; open: (id: string) => void }) {
   const lang = useLanguage();
@@ -45,7 +45,8 @@ export function LiveEvents({ cameraId, update, open }: { cameraId: string; updat
     {health !== "error" && !events.length && <p>{health === "loading" ? (en ? "Connecting…" : "Menghubungkan…") : (en ? "Waiting for the first alert from this location." : "Menunggu peringatan pertama dari lokasi ini.")}</p>}
     {events.map(item => <button key={item.id} onClick={() => open(item.id)}>
       <span><strong>{label(item.eventType, lang)}</strong>
-        <small>{item.eventType === "anonymous_report" ? "QR" : "AI"} · {time(item.detectedAt)} · {label(item.status, lang)}</small></span>
+        <small>{item.eventType === "anonymous_report" ? "QR" : "AI"} · {time(item.detectedAt)} · {label(item.status, lang)}
+          {typeof item.riskScore === "number" && <> · {Math.round(item.riskScore * 100)}/100</>}</small></span>
       <ArrowRight size={16} aria-hidden="true"/>
     </button>)}
   </section>;

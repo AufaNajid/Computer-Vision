@@ -17,7 +17,9 @@ export function errorResponse(detail: string, status: number) {
 export function mutationAllowed(request: NextRequest) {
   const host = request.headers.get("host");
   const hostOrigin = host ? `${request.nextUrl.protocol}//${host}` : request.nextUrl.origin;
-  return mutationOriginAllowed(request.headers.get("origin"), hostOrigin, process.env.APP_ORIGIN);
+  return mutationOriginAllowed(
+    request.headers.get("origin"), hostOrigin, process.env.APP_ORIGIN, process.env.NODE_ENV === "development",
+  );
 }
 export async function sessionToken() { return (await cookies()).get(SESSION_COOKIE)?.value; }
 export async function backendFetch(path: string, init: RequestInit = {}, token?: string) {

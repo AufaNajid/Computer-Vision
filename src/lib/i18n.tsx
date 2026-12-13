@@ -108,7 +108,7 @@ const english: Record<string, string> = {
   "Waktu pengiriman": "Processing time",
   "Mengapa peringatan muncul?": "Why did this alert appear?",
   "Belum ada penjelasan alasan dari sistem.": "The system did not provide a reason.",
-  "Skor berasal dari aturan gerakan. Angka ini bukan ukuran akurasi atau kemungkinan pelecehan.": "The score comes from movement rules. It does not measure accuracy or the likelihood of harassment.",
+  "Skor membantu menentukan prioritas pemeriksaan.": "The score helps prioritize review.",
   "Kondisi gambar": "Image quality",
   "Riwayat pemeriksaan": "Review history",
   "Simpan hasil pemeriksaan": "Save review",

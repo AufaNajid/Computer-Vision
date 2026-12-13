@@ -5,32 +5,61 @@ import { label } from "@/lib/display-text";
 import { useLanguage } from "@/lib/i18n";
 
 type Preview = { jpeg: string; seconds: number; people: number; trackIds: number[]; method: string };
-type ClipAlert = { seconds: number; eventType: string };
+type ClipAlert = { seconds: number; eventType: string; riskScore?: number; eventKey?: string };
 type ClipEvent = (Preview & { type: "frame" }) | (ClipAlert & { type: "alert"; alertId?: number }) |
   { type: "done"; frames: number; peak: number } | { type: "error"; code: string };
-type ClipRun = { name: string; source: "upload" | "demo"; alerts: (ClipAlert & { id: number })[] };
-const demoClips = {
-  acoso: { name: "Acoso es Violencia", path: "/demo/acoso-es-violencia.mp4" },
-  toronto: { name: "Toronto Crosswalk", path: "/demo/toronto-crosswalk.mp4" },
-};
-
+type MotionDetector = "rules" | "trajnet";
+type ClipRun = { name: string; source: "upload" | "demo"; detector: MotionDetector; alerts: (ClipAlert & { id: string })[] };
+const maxUploadBytes = 32 * 1024 * 1024;
 export function ClipPreview({ onSessionExpired, onAlertSaved }: {
   onSessionExpired: () => void;
   onAlertSaved: () => void;
 }) {
   const locale = useLanguage();
   const en = locale === "en";
+  const demoClips = {
+    acoso: { name: "Acoso es Violencia", path: "/demo/acoso-es-violencia.mp4" },
+    toronto: { name: "Toronto Crosswalk", path: "/demo/toronto-crosswalk.mp4" },
+    twoTurns: {
+      name: en ? "Following through two turns" : "Mengikuti dua belokan",
+      path: "/demo/simulasi-mengikuti-dua-belokan.mp4",
+    },
+    behaveFollowing: {
+      name: en ? "BEHAVE Following" : "BEHAVE Mengikuti",
+      path: "/demo/behave/following-6293-6384.mp4",
+    },
+    behaveWalkingTogether: {
+      name: en ? "BEHAVE Walking together" : "BEHAVE Jalan bersama",
+      path: "/demo/behave/walktogether-50359-50643.mp4",
+    },
+  };
   const [file, setFile] = useState<File | null>(null);
   const [run, setRun] = useState<ClipRun | null>(null);
   const [demo, setDemo] = useState<keyof typeof demoClips>("acoso");
+  const [detector, setDetector] = useState<MotionDetector>("rules");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [running, setRunning] = useState(false);
   const [status, setStatus] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => {
     active.current?.abort();
     active.current = null;
   }, []);
+
+  function selectFile(selected: File) {
+    setFile(null);
+    if (!selected.size || (!selected.name.toLowerCase().endsWith(".mp4") && selected.type !== "video/mp4")) {
+      setStatus(en ? "Choose a non-empty MP4 video." : "Pilih video MP4 yang bisa diputar.");
+      return;
+    }
+    if (selected.size > maxUploadBytes) {
+      setStatus(en ? "Choose a file up to 32 MB." : "Pilih berkas maksimal 32 MB.");
+      return;
+    }
+    setFile(selected);
+    setStatus("");
+  }
 
   async function track(source: File | "demo") {
     if (active.current) return;
@@ -38,8 +67,8 @@ export function ClipPreview({ onSessionExpired, onAlertSaved }: {
     active.current = controller;
     setPreview(null);
     const clip = demoClips[demo];
-    setRun(source === "demo" ? { name: clip.name, source: "demo", alerts: [] } :
-      { name: source.name, source: "upload", alerts: [] });
+    setRun(source === "demo" ? { name: clip.name, source: "demo", detector, alerts: [] } :
+      { name: source.name, source: "upload", detector, alerts: [] });
     setRunning(true);
     setStatus(en ? "Loading the tracker…" : "Memuat model pelacakan…");
     try {
@@ -52,7 +81,8 @@ export function ClipPreview({ onSessionExpired, onAlertSaved }: {
         video = source;
       }
       const result = await fetch("/api/clip-preview", { method: "POST", body: video,
-        headers: { "Content-Type": "video/mp4", "x-safevision-client": "dashboard" }, signal: controller.signal });
+        headers: { "Content-Type": "video/mp4", "x-safevision-client": "dashboard",
+          "x-safevision-motion-detector": detector }, signal: controller.signal });
       if (result.status === 401) { onSessionExpired(); return; }
       if (!result.ok || !result.body) {
         const errors: Record<number, string> = {
@@ -66,7 +96,6 @@ export function ClipPreview({ onSessionExpired, onAlertSaved }: {
       const reader = result.body.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = "";
       let finished = false;
-      let nextAlertId = 0;
       while (true) {
         const part = await reader.read();
         if (part.done || controller.signal.aborted) break;
@@ -80,10 +109,12 @@ export function ClipPreview({ onSessionExpired, onAlertSaved }: {
             setPreview(event);
             setStatus(en ? "Tracking people…" : "Melacak orang…");
           } else if (event.type === "alert") {
-            const alert = { ...event, id: nextAlertId++ };
+            const alert = { ...event, id: event.eventKey ?? `${event.eventType}:${event.seconds}` };
             setRun(previous => {
-              if (!previous || previous.alerts.some(item => item.seconds === alert.seconds && item.eventType === alert.eventType)) return previous;
-              return { ...previous, alerts: [alert, ...previous.alerts].slice(0, 6) };
+              if (!previous) return previous;
+              const existing = previous.alerts.find(item => item.id === alert.id);
+              if (existing && (existing.riskScore ?? 0) >= (alert.riskScore ?? 0)) return previous;
+              return { ...previous, alerts: [alert, ...previous.alerts.filter(item => item.id !== alert.id)].slice(0, 6) };
             });
             if (event.alertId !== undefined) onAlertSaved();
           } else if (event.type === "done") {
@@ -91,6 +122,9 @@ export function ClipPreview({ onSessionExpired, onAlertSaved }: {
             setStatus(en ? `Finished · ${event.frames} frames · up to ${event.peak} people at once` :
               `Selesai · ${event.frames} gambar diproses · paling banyak ${event.peak} orang dalam satu gambar`);
           } else if (event.type === "error") {
+            if (event.code === "motion_model") {
+              throw new Error(en ? "The local TrajNet++ model could not be loaded." : "Model TrajNet++ lokal belum bisa dimuat.");
+            }
             if (event.code === "delivery") {
               throw new Error(en ? "Could not save the video alert. Check the local backend and try again." :
                 "Peringatan video belum bisa disimpan. Periksa backend lokal dan coba lagi.");
@@ -118,31 +152,62 @@ export function ClipPreview({ onSessionExpired, onAlertSaved }: {
     <p>{en ? "Choose an MP4 up to 32 MB and 60 seconds. Alerts from this run also appear in Overview while the video plays." :
       "Pilih MP4 maksimal 32 MB dan 60 detik. Peringatan video juga muncul di Ringkasan saat video diproses."}</p>
     <form className="clip-demo-controls" onSubmit={event => { event.preventDefault(); if (file) void track(file); }}>
-      <label className="clip-file-label">{en ? "Choose MP4" : "Pilih MP4"}
-        <input type="file" accept=".mp4,video/mp4" disabled={running}
-          onChange={e => setFile(e.target.files?.[0] ?? null)} />
+      <label>
+        {en ? "Following detector" : "Detektor pola mengikuti"}{" "}
+        <select value={detector} disabled={running}
+          onChange={event => setDetector(event.currentTarget.value as MotionDetector)}>
+          <option value="rules">{en ? "Movement rules" : "Aturan gerak"}</option>
+          <option value="trajnet">{en ? "TrajNet++ model (experimental)" : "Model TrajNet++ (uji coba)"}</option>
+        </select>
       </label>
+      <input ref={fileInput} type="file" accept=".mp4,video/mp4" hidden disabled={running}
+        onChange={event => {
+          const selected = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (selected) selectFile(selected);
+        }} />
+      <button type="button" className="button button-quiet" disabled={running} onClick={() => fileInput.current?.click()}>
+        {en ? "Choose video" : "Pilih video"}</button>
       <button type="submit" className="button button-primary" disabled={!file || running}>
-        {en ? "Start tracking" : "Mulai pelacakan"}</button>
+        {en ? "Upload and track" : "Unggah dan lacak"}</button>
       {running && <button type="button" className="button button-quiet" onClick={() => {
         active.current?.abort(); setStatus(en ? "Stopped." : "Dihentikan.");
       }}>{en ? "Stop" : "Hentikan"}</button>}
     </form>
+    {file && <p className="clip-file-name" role="status">{file.name}</p>}
     <details className="clip-samples">
       <summary>{en ? "Try a demo clip" : "Coba klip demo"}</summary>
       <div className="clip-demo-controls">
         <select aria-label={en ? "Demo clip" : "Klip demo"} value={demo} disabled={running}
           onChange={event => setDemo(event.target.value as keyof typeof demoClips)}>
-          <option value="acoso">Acoso es Violencia</option>
-          <option value="toronto">Toronto Crosswalk</option>
+          <optgroup label={en ? "Public clips" : "Klip publik"}>
+            <option value="acoso">{demoClips.acoso.name}</option>
+            <option value="toronto">{demoClips.toronto.name}</option>
+          </optgroup>
+          <optgroup label={en ? "SafeVision simulation" : "Simulasi SafeVision"}>
+            <option value="twoTurns">{demoClips.twoTurns.name}</option>
+          </optgroup>
+          <optgroup label="BEHAVE Interactions">
+            <option value="behaveFollowing">{demoClips.behaveFollowing.name}</option>
+            <option value="behaveWalkingTogether">{demoClips.behaveWalkingTogether.name}</option>
+          </optgroup>
         </select>
         <button type="button" className="button button-quiet" disabled={running} onClick={() => void track("demo")}>
           {en ? "Play demo clip" : "Putar klip demo"}</button>
       </div>
-      <p><small>{demo === "acoso" ? <>
+      {demo === "acoso" && <p><small>
         <a href="https://commons.wikimedia.org/wiki/File:Acoso_es_Violencia_-_Street_Harassment_is_violence.webm" target="_blank" rel="noreferrer">OCAC Chile / tazatriste</a>
         {en ? " · Converted to MP4 · " : " · Dikonversi ke MP4 · "}<a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noreferrer">CC BY-SA 3.0</a>
-      </> : <><a href="https://commons.wikimedia.org/wiki/File:DiagonalCrosswalkYongeDundas.webm" target="_blank" rel="noreferrer">Raysonho, Wikimedia Commons</a> (CC0)</>}</small></p>
+      </small></p>}
+      {demo === "toronto" && <p><small>
+        <a href="https://commons.wikimedia.org/wiki/File:DiagonalCrosswalkYongeDundas.webm" target="_blank" rel="noreferrer">Raysonho, Wikimedia Commons</a> (CC0)
+      </small></p>}
+      {(demo === "behaveFollowing" || demo === "behaveWalkingTogether") && <p><small>
+        {en ? "Use Movement rules to compare these clips. " : "Gunakan Aturan gerak untuk membandingkan kedua klip. "}
+        <a href="https://groups.inf.ed.ac.uk/vision/DATASETS/BEHAVEDATA/INTERACTIONS/index.html" target="_blank" rel="noreferrer">
+          BEHAVE Interactions · Blunsden &amp; Fisher (2010)
+        </a>
+      </small></p>}
     </details>
     {status && <p role="status">{status}</p>}
     {run && <div className={`clip-output${preview ? " clip-output-with-preview" : ""}`}>
@@ -166,13 +231,15 @@ function ClipAlertFeed({ run, running }: { run: ClipRun; running: boolean }) {
     (en ? "Test video alerts" : "Peringatan video uji");
   return <section className="camera-feed" aria-label={title}>
       <h3>{title}</h3>
-      <p className="clip-source">{run.name}</p>
+      <p className="clip-source">{run.name} · {run.detector === "trajnet" ? "TrajNet++" :
+        (en ? "Movement rules" : "Aturan gerak")}</p>
       <small>{en ? "Review the movement in context. Ordinary activity can trigger these alerts." :
         "Periksa konteks gerakannya. Aktivitas biasa juga bisa memicu peringatan ini."}</small>
-      <ul className="clip-alert-list" aria-live="polite" aria-relevant="additions">
+      <ul className="clip-alert-list" aria-live="polite" aria-relevant="additions text">
         {run.alerts.map(alert => <li key={alert.id}>
           <time dateTime={`PT${alert.seconds.toFixed(2)}S`}>{alert.seconds.toFixed(2)} s</time>
           <strong>{alert.eventType === "uncertain" ? (en ? "Poor image visibility" : "Gambar kurang jelas") : label(alert.eventType, locale)}</strong>
+          {alert.riskScore !== undefined && <span>{Math.round(alert.riskScore * 100)}/100</span>}
         </li>)}
       </ul>
       {!run.alerts.length && <p>{running ? (en ? "Waiting for a review signal…" : "Menunggu pola yang perlu diperiksa…") :
