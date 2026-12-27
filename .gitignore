@@ -1,7 +1,11 @@
 node_modules/
+public/camera-model/wasm/
 .next/
 .vercel/
 .env*
 !.env.example
 *.tsbuildinfo
 next-env.d.ts
+
+.vercel
+.env*

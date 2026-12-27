@@ -2,7 +2,7 @@ const id = "[a-zA-Z0-9-]+";
 const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const rules = {
   GET: [`cameras/${id}/report-code`, "cameras", `cameras/${id}/preview`, "incidents", `incidents/${id}`, `incidents/${id}/clip`, "alerts", "analytics", "analytics/export\\.csv", "users", "models", "evaluations", "privacy-policy", "audit-logs"],
-  POST: [`incidents/${id}/response`, "cameras", `incidents/${id}/reviews`, "alerts/[0-9]+/acknowledge", "users", "models", "evaluations", "privacy-policy/retention/run"],
+  POST: [`incidents/${id}/response`, "cameras", `incidents/${id}/reviews`, "alerts/[0-9]+/acknowledge", "users", "models", "evaluations", "privacy-policy/retention/run", "mobile-camera-events"],
   PATCH: [`cameras/${id}`, `users/${id}`, "privacy-policy"],
 };
 export function allowedProxyRoute(method, path) {

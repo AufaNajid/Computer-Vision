@@ -4,7 +4,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useState } from "react";
 import { QrCode, MapPin, Timer } from "lucide-react";
 import { useLanguage } from "@/lib/i18n";
-import { label, VIDEO_UPLOAD_CAMERA_ID } from "@/lib/display-text";
+import { label, MOBILE_CAMERA_ID, VIDEO_UPLOAD_CAMERA_ID } from "@/lib/display-text";
 
 export type ResponseData = {
   id: string; receivedAt: string; dispatchedAt: string | null;
@@ -36,7 +36,7 @@ export function FieldResponse({ initial, refresh }: {initial: ResponseData; refr
   const [error, setError] = useState("");
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    if (data.resolvedAt || data.cameraId === VIDEO_UPLOAD_CAMERA_ID) return;
+    if (data.resolvedAt || data.cameraId === VIDEO_UPLOAD_CAMERA_ID || data.cameraId === MOBILE_CAMERA_ID) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [data.cameraId, data.resolvedAt]);
@@ -62,7 +62,7 @@ export function FieldResponse({ initial, refresh }: {initial: ResponseData; refr
     } catch { setError(t("Status belum terkonfirmasi. Buka kembali rincian.", "Change unconfirmed. Reopen the details.")); }
     finally { setBusy(false); }
   }
-  if (data.cameraId === VIDEO_UPLOAD_CAMERA_ID) return null;
+  if (data.cameraId === VIDEO_UPLOAD_CAMERA_ID || data.cameraId === MOBILE_CAMERA_ID) return null;
   return <section className="campus-block field-response">
     <div className="campus-row"><strong><MapPin size={16}/>{data.location || "—"}</strong>
       <strong><Timer size={16}/>{elapsed(((data.resolvedAt ? Date.parse(data.resolvedAt) : now) - start)/1000)}</strong></div>

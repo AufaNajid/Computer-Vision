@@ -3,11 +3,12 @@
 import {
   Activity, AlertTriangle, ArrowDownRight, ArrowRight, Bell, Camera, Check,
   ChevronDown, CircleHelp, Clock3, Download, Eye, LayoutDashboard, LogOut,
-  Menu, RefreshCw, Search, ShieldCheck, Video, Wifi, WifiOff, X,
+  RefreshCw, Search, ShieldCheck, Video, Wifi, WifiOff, X,
 } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActiveResponses, FieldResponse, CampusStats, ReportQR, ReviewHistory, TrackingBaseline, type Operations, type ResponseData } from "@/components/campus";
 import { LiveCameraPreview } from "@/components/live-camera-preview";
+import { MobileCamera } from "@/components/mobile-camera";
 import { DemoRecorder } from "@/components/demo-recorder";
 import { ClipPreview } from "@/components/clip-preview";
 import { IncidentClip } from "@/components/incident-clip";
@@ -106,20 +107,21 @@ export default function Home() {
   const [showCameraForm, setShowCameraForm] = useState(false);
   const [savingCamera, setSavingCamera] = useState(false);
   const [stoppingCameraId, setStoppingCameraId] = useState<string | null>(null);
-  const [mobileNav, setMobileNav] = useState(false);
+  const [cameraPreview, setCameraPreview] = useState<HTMLCanvasElement | null>(null);
   const [evaluationSplit, setEvaluationSplit] = useState<"test" | "validation">("test");
   const [cameraForm, setCameraForm] = useState({ name: "", locationLabel: "", streamUrl: "", isEnabled: true });
   const cursor = useRef<number | null>(null);
   const sessionVersion = useRef(0);
   const refreshRef = useRef<() => void>(() => undefined);
   const isOperational = !!user && operationalRoles.includes(user.role);
-  const videoTrackingAvailable = isOperational && process.env.NODE_ENV === "development";
+  const hostedVideoTracking = process.env.NODE_ENV === "production" && process.env.NEXT_PUBLIC_HOSTED_VIDEO_TRACKING === "true";
+  const videoTrackingAvailable = isOperational && (process.env.NODE_ENV === "development" || hostedVideoTracking);
 
   const endSession = useCallback((message = "") => {
     sessionVersion.current += 1;
     cursor.current = null;
     setUser(null); setPage("overview"); setError(message); setNotice("");
-    setLoading(false); setRefreshing(false); setMobileNav(false);
+    setLoading(false); setRefreshing(false); setCameraPreview(null);
     setActive([]); setIncidents([]); setPendingTotal(0); setCameras([]); setAlerts([]);
     setAnalytics(null); setSelected(null); setLiveState("offline");
   }, []);
@@ -141,6 +143,8 @@ export default function Home() {
     window.localStorage.setItem("safevision-language", locale);
     document.documentElement.lang = locale;
   }, [locale, localeReady]);
+
+  useEffect(() => { window.scrollTo(0, 0); }, [page]);
 
   useEffect(() => {
     let active = true;
@@ -325,11 +329,18 @@ export default function Home() {
 
   return (
     <LanguageContext.Provider value={locale}><main className="app-shell">
-      <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""}`}>
-        <a className="brand" href="#overview" onClick={(event) => { event.preventDefault(); setPage("overview"); setMobileNav(false); }}><span className="brand-icon"><ShieldCheck size={20} /></span><span>{tx("safevision", locale)}<span className="brand-dot">{tx(".", locale)}</span><small>{tx("PEMANTAUAN", locale)}</small></span></a>
+      <aside className="sidebar">
+        <a className="brand" href="#overview" onClick={(event) => { event.preventDefault(); setPage("overview"); }}><span className="brand-icon"><ShieldCheck size={20} /></span><span>{tx("safevision", locale)}<span className="brand-dot">{tx(".", locale)}</span><small>{tx("PEMANTAUAN", locale)}</small></span></a>
         <div className="workspace-label">{tx("MENU UTAMA", locale)}</div>
         <nav className="side-nav" aria-label={tx("Menu utama", locale)}>
-          {nav.map((item) => <button key={item.id} className={`nav-item ${page === item.id ? "nav-active" : ""}`} onClick={() => { setPage(item.id); setMobileNav(false); }}><item.icon size={18} strokeWidth={1.8} /><span className="nav-copy"><span>{item.label}</span>{item.id === "analytics" && <small>{tx("Hasil uji AI dan aktivitas kamera", locale)}</small>}</span>{item.id === "incidents" && incidents.length > 0 && <span className="nav-count">{incidents.length}</span>}</button>)}
+          {nav.map((item) => <button key={item.id} aria-label={item.label} aria-current={page === item.id ? "page" : undefined}
+            className={`nav-item ${page === item.id ? "nav-active" : ""}`} onClick={() => setPage(item.id)}>
+            <item.icon size={18} strokeWidth={1.8} /><span className="nav-copy">
+              <span className={item.id === "incidents" ? "nav-label-wide" : undefined}>{item.label}</span>
+              {item.id === "incidents" && <span className="nav-label-compact">{locale === "en" ? "Alerts" : "Peringatan"}</span>}
+              {item.id === "analytics" && <small>{tx("Hasil uji AI dan aktivitas kamera", locale)}</small>}
+            </span>{item.id === "incidents" && pendingTotal > 0 && <span className="nav-count">{pendingTotal}</span>}
+          </button>)}
         </nav>
         {isOperational && <div className="sidebar-status"><span className={`status-dot ${liveState === "connected" ? "dot-green" : "dot-amber"}`} /><span><strong>{tx("Koneksi peringatan", locale)}</strong><small>{liveState === "connected" ? tx("Terhubung, siap menerima", locale) : liveState === "offline" ? tx("Belum terhubung", locale) : tx("Menghubungkan ulang", locale)}</small></span><ChevronDown size={14} /></div>}
         <div className="sidebar-footer"><div className="footer-shield"><ShieldCheck size={18} /></div><div><strong>{tx("Keputusan oleh petugas", locale)}</strong><span>{tx("AI memberi peringatan.", locale)}<br />{tx("Petugas memeriksa situasi.", locale)}</span></div></div>
@@ -337,7 +348,6 @@ export default function Home() {
 
       <section className="main-column">
         <header className="topbar">
-          <button className="icon-button mobile-menu" aria-label={tx("Buka menu", locale)} onClick={() => setMobileNav(!mobileNav)}><Menu size={20} /></button>
           <div className="breadcrumbs"><span>{tx("SafeVision", locale)}</span><span className="breadcrumb-sep">{tx("/", locale)}</span><strong>{nav.find((item) => item.id === page)?.label || tx("Ringkasan", locale)}</strong></div>
           <div className="topbar-actions">
             <LanguageToggle locale={locale} onChange={setLocale} />
@@ -347,14 +357,16 @@ export default function Home() {
         </header>
 
         <div className="content">
-          {isOperational && <DemoRecorder cameraPage={page === "cameras"} />}
           <div className="page-heading"><div><div className="eyebrow">{page === "overview" ? tx("PUSAT PEMANTAUAN", locale) : tx("PEMANTAUAN SAFEVISION", locale)}</div><h1>{page === "overview" ? tx("Selamat datang", locale) : page === "incidents" ? tx("Periksa peringatan", locale) : page === "cameras" ? tx("Status kamera", locale) : tx("Statistik", locale)}<span className="heading-period">{page === "overview" ? "." : ""}</span></h1><p>{page === "overview" ? tx("Lihat kamera yang aktif dan peringatan yang perlu diperiksa petugas.", locale) : page === "incidents" ? tx("Baca alasan peringatan, periksa situasinya, lalu simpan keputusan Anda.", locale) : page === "cameras" ? tx("Lihat gambar dari kamera. Kamera yang terdaftar belum tentu sedang mengirim gambar.", locale) : tx("Lihat aktivitas kamera dan hasil pengujian AI beserta penjelasannya.", locale)}</p></div>{page === "analytics" && <div className="heading-meta"><span className="today-chip"><Clock3 size={14} />{tx("24 jam terakhir", locale)}</span></div>}</div>
           {error && <div className="error-banner" role="alert"><AlertTriangle size={17} /><span>{error}</span><button aria-label={tx("Tutup pesan kesalahan", locale)} onClick={() => setError("")}><X size={15} /></button></div>}
           {notice && <div className="notice-banner" role="status"><Check size={16} /><span>{notice}</span><button aria-label={tx("Tutup pemberitahuan", locale)} onClick={() => setNotice("")}><X size={15} /></button></div>}
           {cameras.some((camera) => camera.id.startsWith("safevision-demo-")) && <div className="notice-banner" role="note"><CircleHelp size={16} /><span>{tx("Ada data simulasi untuk latihan. Angka di halaman ini juga mencakup contoh buatan tersebut.", locale)}</span></div>}
 
+          {page === "cameras" && isOperational && <MobileCamera onSessionExpired={sessionExpired}
+            onAlertSaved={() => refreshRef.current()} onPreviewChange={setCameraPreview} />}
+          {isOperational && <DemoRecorder cameraPage={page === "cameras"} preview={cameraPreview} />}
           {videoTrackingAvailable && <div hidden={page !== "cameras"}>
-            <ClipPreview onSessionExpired={sessionExpired} onAlertSaved={() => {
+            <ClipPreview hosted={hostedVideoTracking} onSessionExpired={sessionExpired} onAlertSaved={() => {
               refreshRef.current();
             }} />
           </div>}
@@ -450,7 +462,28 @@ function EmptyState({ icon, title, text }: { icon: React.ReactNode; title: strin
 
 function IncidentQueue({ incidents, total, search, setSearch, loading, openIncident }: { incidents: Incident[]; total: number; search: string; setSearch: (value: string) => void; loading: boolean; openIncident: (id: string) => void }) {
   const locale = useLanguage();
-  return <section className="panel table-panel"><div className="table-toolbar"><div><h2>{tx("Peringatan yang perlu diperiksa", locale)}</h2><p>{number(total, 0, locale)} {tx("menunggu pemeriksaan petugas · keputusan oleh manusia", locale)}</p></div><label className="search-field"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tx("Cari jenis, kamera, atau alasan", locale)} aria-label={tx("Cari peringatan", locale)} />{search && <button aria-label={tx("Hapus pencarian", locale)} onClick={() => setSearch("")}><X size={14} /></button>}</label></div>{incidents.length ? <div className="table-scroll"><table><thead><tr><th>{tx("Jenis peringatan", locale)}</th><th>{locale === "en" ? "Location" : "Lokasi"}</th><th>{tx("Waktu terdeteksi", locale)}</th><th>{tx("Versi AI", locale)}</th><th>{tx("Skor", locale)} <span className="th-help" title={tx("Nilai dari aturan AI untuk mengarahkan pemeriksaan. Bukan persentase kemungkinan pelecehan.", locale)}><CircleHelp size={13} /></span></th><th>{tx("Status", locale)}</th><th /></tr></thead><tbody>{incidents.map((incident) => <tr key={incident.id} onClick={() => openIncident(incident.id)}><td><strong>{label(incident.eventType, locale)}</strong><small>{displayText(incident.reasons[0] || tx("Pola gerakan yang perlu diperiksa", locale), locale)}</small></td><td className="mono-cell">{displayText(incident.location || incident.cameraId, locale)}</td><td>{dateLabel(incident.detectedAt, locale)}</td><td>{incident.modelVersion ?? "—"}</td><td>{incident.riskScore === null ? "—" : <span className="score-cell">{number((incident.riskScore ?? 0) * 100, 0, locale)}<small>{tx("/100", locale)}</small></span>}</td><td><span className="tag tag-review">{tx("Menunggu pemeriksaan", locale)}</span></td><td><button className="row-open" aria-label={tx("Buka rincian peringatan", locale)}><ArrowRight size={16} /></button></td></tr>)}</tbody></table></div> : <EmptyState icon={<ShieldCheck size={20} />} title={loading ? tx("Memuat peringatan", locale) : search ? tx("Peringatan tidak ditemukan", locale) : tx("Daftar pemeriksaan kosong", locale)} text={loading ? tx("Mengambil daftar pemeriksaan terbaru…", locale) : search ? tx("Coba kata pencarian lain.", locale) : tx("Belum ada peringatan yang menunggu pemeriksaan.", locale)} />}</section>;
+  const columns = [locale === "en" ? "Location" : "Lokasi", tx("Waktu terdeteksi", locale),
+    tx("Versi AI", locale), tx("Skor", locale), tx("Status", locale)];
+  return <section className="panel table-panel">
+    <div className="table-toolbar">
+      <div><h2>{tx("Peringatan yang perlu diperiksa", locale)}</h2><p>{number(total, 0, locale)} {tx("menunggu pemeriksaan petugas · keputusan oleh manusia", locale)}</p></div>
+      <label className="search-field"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tx("Cari jenis, kamera, atau alasan", locale)} aria-label={tx("Cari peringatan", locale)} />{search && <button aria-label={tx("Hapus pencarian", locale)} onClick={() => setSearch("")}><X size={14} /></button>}</label>
+    </div>
+    {incidents.length ? <div className="table-scroll incident-table"><table role="table">
+      <thead role="rowgroup"><tr role="row"><th scope="col">{tx("Jenis peringatan", locale)}</th>
+        {columns.map((column, index) => <th key={column} scope="col">{column}{index === 3 && <span className="th-help" title={tx("Nilai dari aturan AI untuk mengarahkan pemeriksaan. Bukan persentase kemungkinan pelecehan.", locale)}><CircleHelp size={13} /></span>}</th>)}<th scope="col" />
+      </tr></thead>
+      <tbody role="rowgroup">{incidents.map((incident) => <tr role="row" key={incident.id} onClick={() => openIncident(incident.id)}>
+        <td role="cell" className="incident-title-cell"><strong>{label(incident.eventType, locale)}</strong><small>{displayText(incident.reasons[0] || tx("Pola gerakan yang perlu diperiksa", locale), locale)}</small></td>
+        <td role="cell" data-label={columns[0]} className="mono-cell">{displayText(incident.location || incident.cameraId, locale)}</td>
+        <td role="cell" data-label={columns[1]}>{dateLabel(incident.detectedAt, locale)}</td>
+        <td role="cell" data-label={columns[2]}>{incident.modelVersion ?? "—"}</td>
+        <td role="cell" data-label={columns[3]}>{incident.riskScore === null ? "—" : <span className="score-cell">{number(incident.riskScore * 100, 0, locale)}<small>{tx("/100", locale)}</small></span>}</td>
+        <td role="cell" data-label={columns[4]}><span className="tag tag-review">{tx("Menunggu pemeriksaan", locale)}</span></td>
+        <td role="cell" className="incident-open-cell"><button className="row-open" aria-label={tx("Buka rincian peringatan", locale)}><span>{locale === "en" ? "Details" : "Rincian"}</span><ArrowRight size={16} /></button></td>
+      </tr>)}</tbody>
+    </table></div> : <EmptyState icon={<ShieldCheck size={20} />} title={loading ? tx("Memuat peringatan", locale) : search ? tx("Peringatan tidak ditemukan", locale) : tx("Daftar pemeriksaan kosong", locale)} text={loading ? tx("Mengambil daftar pemeriksaan terbaru…", locale) : search ? tx("Coba kata pencarian lain.", locale) : tx("Belum ada peringatan yang menunggu pemeriksaan.", locale)} />}
+  </section>;
 }
 
 function CameraPage({ cameras, loading, isAdmin, onAdd, onStop, stoppingCameraId, feedUpdate, openIncident }: {

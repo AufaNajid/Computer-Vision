@@ -2,6 +2,7 @@
 import type { Language } from "@/lib/i18n";
 
 export const VIDEO_UPLOAD_CAMERA_ID = "safevision-video-upload";
+export const MOBILE_CAMERA_ID = "safevision-mobile-camera";
 
 const labels: Record<string, string> = {
   anonymous_report: "Laporan anonim", need_assistance: "Saya perlu bantuan", unsafe_area: "Area terasa tidak aman", request_patrol: "Mohon patroli di lokasi",
@@ -56,6 +57,7 @@ const englishLabels: Record<string, string> = {
 };
 
 const text: Record<string, string> = {
+  "Two people moved in line in the same direction for several seconds.": "Dua orang bergerak berurutan dan searah selama beberapa detik.",
   "This computer": "Komputer ini",
   "[DEMO] Synthetic lobby": "[DEMO] Lobi simulasi",
   "Synthetic demo area": "Area simulasi",
@@ -110,6 +112,9 @@ const englishText: Record<string, string> = {
 export function displayText(value: string, language: Language = "id"): string {
   if (value === VIDEO_UPLOAD_CAMERA_ID || value === "Uploaded test video") {
     return language === "en" ? "Test video" : "Video uji";
+  }
+  if (value === MOBILE_CAMERA_ID || value === "Mobile camera") {
+    return language === "en" ? "Mobile camera" : "Kamera HP";
   }
   const clipTime = /^Uploaded test video at (\d+\.\d{2}) s\.$/.exec(value);
   if (language === "id" && clipTime) return `Video uji pada detik ${clipTime[1].replace(".", ",")}.`;

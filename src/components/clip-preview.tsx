@@ -10,13 +10,16 @@ type ClipEvent = (Preview & { type: "frame" }) | (ClipAlert & { type: "alert"; a
   { type: "done"; frames: number; peak: number } | { type: "error"; code: string };
 type MotionDetector = "rules" | "trajnet";
 type ClipRun = { name: string; source: "upload" | "demo"; detector: MotionDetector; alerts: (ClipAlert & { id: string })[] };
-const maxUploadBytes = 32 * 1024 * 1024;
-export function ClipPreview({ onSessionExpired, onAlertSaved }: {
+export function ClipPreview({ hosted, onSessionExpired, onAlertSaved }: {
+  hosted: boolean;
   onSessionExpired: () => void;
   onAlertSaved: () => void;
 }) {
   const locale = useLanguage();
   const en = locale === "en";
+  const maxMB = hosted ? 4 : 32;
+  const maxUploadBytes = maxMB * 1024 * 1024;
+  const sizeError = en ? `Choose a file up to ${maxMB} MB.` : `Pilih berkas maksimal ${maxMB} MB.`;
   const demoClips = {
     acoso: { name: "Acoso es Violencia", path: "/demo/acoso-es-violencia.mp4" },
     toronto: { name: "Toronto Crosswalk", path: "/demo/toronto-crosswalk.mp4" },
@@ -49,12 +52,12 @@ export function ClipPreview({ onSessionExpired, onAlertSaved }: {
 
   function selectFile(selected: File) {
     setFile(null);
-    if (!selected.size || (!selected.name.toLowerCase().endsWith(".mp4") && selected.type !== "video/mp4")) {
-      setStatus(en ? "Choose a non-empty MP4 video." : "Pilih video MP4 yang bisa diputar.");
+    if (!selected.size || (!/\.(mp4|mov)$/i.test(selected.name) && !["video/mp4", "video/quicktime"].includes(selected.type))) {
+      setStatus(en ? "Choose a non-empty MP4 or MOV video." : "Pilih video MP4 atau MOV yang bisa diputar.");
       return;
     }
     if (selected.size > maxUploadBytes) {
-      setStatus(en ? "Choose a file up to 32 MB." : "Pilih berkas maksimal 32 MB.");
+      setStatus(sizeError);
       return;
     }
     setFile(selected);
@@ -80,18 +83,20 @@ export function ClipPreview({ onSessionExpired, onAlertSaved }: {
       } else {
         video = source;
       }
+      const contentType = source !== "demo" && (/\.mov$/i.test(source.name) || source.type === "video/quicktime")
+        ? "video/quicktime" : "video/mp4";
       const result = await fetch("/api/clip-preview", { method: "POST", body: video,
-        headers: { "Content-Type": "video/mp4", "x-safevision-client": "dashboard",
+        headers: { "Content-Type": contentType, "x-safevision-client": "dashboard",
           "x-safevision-motion-detector": detector }, signal: controller.signal });
       if (result.status === 401) { onSessionExpired(); return; }
       if (!result.ok || !result.body) {
         const errors: Record<number, string> = {
-          403: en ? "Open SafeVision on localhost with a staff account." : "Buka SafeVision di localhost dengan akun petugas.",
+          403: en ? "Use a staff account to track a video." : "Gunakan akun petugas untuk melacak video.",
           409: en ? "Another video is being processed. Try again shortly." : "Video lain sedang diproses. Coba lagi sebentar.",
-          413: en ? "Choose a file up to 32 MB." : "Pilih berkas maksimal 32 MB.",
-          415: en ? "Choose an MP4 file." : "Pilih video berformat MP4.",
+          413: sizeError,
+          415: en ? "Choose an MP4 or MOV file." : "Pilih video berformat MP4 atau MOV.",
         };
-        throw new Error(errors[result.status] ?? (en ? "Local server unavailable." : "Server lokal belum tersedia."));
+        throw new Error(errors[result.status] ?? (en ? "Video tracking is temporarily unavailable." : "Pelacakan video sedang tidak tersedia."));
       }
       const reader = result.body.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = "";
@@ -126,16 +131,19 @@ export function ClipPreview({ onSessionExpired, onAlertSaved }: {
               throw new Error(en ? "The local TrajNet++ model could not be loaded." : "Model TrajNet++ lokal belum bisa dimuat.");
             }
             if (event.code === "delivery") {
-              throw new Error(en ? "Could not save the video alert. Check the local backend and try again." :
-                "Peringatan video belum bisa disimpan. Periksa backend lokal dan coba lagi.");
+              throw new Error(en ? "Could not save the video alert. Try again later." :
+                "Peringatan video belum bisa disimpan. Coba lagi nanti.");
+            }
+            if (event.code === "timeout") {
+              throw new Error(en ? "Processing took too long. Try a shorter clip." : "Pemrosesan terlalu lama. Coba klip yang lebih pendek.");
             }
             throw new Error(event.code === "format"
-              ? (en ? "Choose a readable MP4 up to 60 seconds and 4K." : "Pilih MP4 yang bisa diputar, maksimal 60 detik dan resolusi 4K.")
-              : (en ? "The tracker failed. Check the local inference installation." : "Model gagal memproses video. Periksa instalasi inference lokal."));
+              ? (en ? "Choose a readable MP4 or MOV up to 60 seconds and 4K." : "Pilih MP4 atau MOV yang bisa diputar, maksimal 60 detik dan resolusi 4K.")
+              : (en ? "The tracker could not process this video." : "Model gagal memproses video ini."));
           }
         }
       }
-      if (!finished) throw new Error(en ? "The local tracker stopped early." : "Pemroses lokal berhenti sebelum video selesai.");
+      if (!finished) throw new Error(en ? "The tracker stopped before the video finished." : "Pelacakan berhenti sebelum video selesai.");
     } catch (error) {
       if (!controller.signal.aborted) setStatus(error instanceof Error ? error.message : (en ? "Tracking failed." : "Pelacakan gagal."));
     } finally {
@@ -149,18 +157,18 @@ export function ClipPreview({ onSessionExpired, onAlertSaved }: {
 
   return <section className="panel clip-tracker">
     <h2>{en ? "Upload and track a video" : "Unggah dan lacak video"}</h2>
-    <p>{en ? "Choose an MP4 up to 32 MB and 60 seconds. Alerts from this run also appear in Overview while the video plays." :
-      "Pilih MP4 maksimal 32 MB dan 60 detik. Peringatan video juga muncul di Ringkasan saat video diproses."}</p>
+    <p>{en ? `Choose an MP4 or MOV up to ${maxMB} MB and 60 seconds. Alerts also appear in Overview while the video is processed.` :
+      `Pilih MP4 atau MOV maksimal ${maxMB} MB dan 60 detik. Peringatan juga muncul di Ringkasan saat video diproses.`}</p>
     <form className="clip-demo-controls" onSubmit={event => { event.preventDefault(); if (file) void track(file); }}>
-      <label>
+      {!hosted && <label>
         {en ? "Following detector" : "Detektor pola mengikuti"}{" "}
         <select value={detector} disabled={running}
           onChange={event => setDetector(event.currentTarget.value as MotionDetector)}>
           <option value="rules">{en ? "Movement rules" : "Aturan gerak"}</option>
           <option value="trajnet">{en ? "TrajNet++ model (experimental)" : "Model TrajNet++ (uji coba)"}</option>
         </select>
-      </label>
-      <input ref={fileInput} type="file" accept=".mp4,video/mp4" hidden disabled={running}
+      </label>}
+      <input ref={fileInput} type="file" accept=".mp4,.mov,video/mp4,video/quicktime" hidden disabled={running}
         onChange={event => {
           const selected = event.currentTarget.files?.[0];
           event.currentTarget.value = "";
@@ -175,7 +183,7 @@ export function ClipPreview({ onSessionExpired, onAlertSaved }: {
       }}>{en ? "Stop" : "Hentikan"}</button>}
     </form>
     {file && <p className="clip-file-name" role="status">{file.name}</p>}
-    <details className="clip-samples">
+    {!hosted && <details className="clip-samples">
       <summary>{en ? "Try a demo clip" : "Coba klip demo"}</summary>
       <div className="clip-demo-controls">
         <select aria-label={en ? "Demo clip" : "Klip demo"} value={demo} disabled={running}
@@ -208,7 +216,7 @@ export function ClipPreview({ onSessionExpired, onAlertSaved }: {
           BEHAVE Interactions · Blunsden &amp; Fisher (2010)
         </a>
       </small></p>}
-    </details>
+    </details>}
     {status && <p role="status">{status}</p>}
     {run && <div className={`clip-output${preview ? " clip-output-with-preview" : ""}`}>
       {preview && <figure>

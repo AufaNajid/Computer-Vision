@@ -1,5 +1,14 @@
 /*
-!/src/
+!/src
+!/src/**
+!/scripts
+!/scripts/prepare-camera-runtime.mjs
+!/public
+/public/*
+!/public/camera-model
+!/public/camera-model/*.tflite
+!/public/camera-model/*.txt
+/public/camera-model/wasm
 !/next.config.ts
 !/package.json
 !/package-lock.json
